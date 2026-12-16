@@ -1,0 +1,13 @@
+@model IEnumerable<Song>
+@if (!Model.Any())
+{
+    <p class="muted">No songs to add.</p>
+}
+@foreach (var song in Model)
+{
+    <div class="suggestion" data-track data-id="@song.Id" data-title="@song.Title" data-artist="@song.Artist" data-album="@song.Album" data-art="@song.AlbumArtUrl">
+        <partial name="_Cover" model="new CoverModel(song.AlbumArtUrl, song.Album ?? song.Title)" />
+        <div class="t-text"><span class="t-title">@song.Title</span><span class="t-artist">@song.Artist</span></div>
+        <button class="btn outline small" data-action="add-suggestion" aria-label="Add @song.Title">Add</button>
+    </div>
+}

@@ -1,16 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
 using SpotifyClone.Models;
-using System.Text.Json;
+using SpotifyClone.Services;
 
 namespace SpotifyClone.Controllers;
 
 public class EmissorsController : Controller
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     private readonly IHttpClientFactory _httpClientFactory;
 
     public EmissorsController(IHttpClientFactory httpClientFactory)
@@ -20,7 +15,7 @@ public class EmissorsController : Controller
 
     public async Task<IActionResult> Index(string country = "", string category = "", string search = "")
     {
-        var emissors = await LoadEmissorsAsync();
+        var emissors = await StationCatalog.LoadAsync();
 
         var query = emissors.AsEnumerable();
 
@@ -36,11 +31,7 @@ public class EmissorsController : Controller
 
         if (!string.IsNullOrEmpty(search))
         {
-            var s = search.ToLower();
-            query = query.Where(e =>
-                e.Name.ToLower().Contains(s) ||
-                (e.Country != null && e.Country.ToLower().Contains(s)) ||
-                (e.Category != null && e.Category.ToLower().Contains(s)));
+            query = StationCatalog.Search(query, search.Trim());
         }
 
         var countries = emissors.Select(e => e.Country).Distinct().OrderBy(c => c).ToList();
@@ -58,7 +49,7 @@ public class EmissorsController : Controller
     [HttpGet]
     public async Task Stream(int id)
     {
-        var emissors = await LoadEmissorsAsync();
+        var emissors = await StationCatalog.LoadAsync();
         var emissor = emissors.FirstOrDefault(e => e.Id == id);
         if (emissor == null || string.IsNullOrEmpty(emissor.StreamUrl))
         {
@@ -105,12 +96,5 @@ public class EmissorsController : Controller
                 await HttpContext.Response.WriteAsync("Unable to reach the radio station stream.");
             }
         }
-    }
-
-    private static async Task<List<Emissor>> LoadEmissorsAsync()
-    {
-        var filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "data", "emissors.json");
-        var json = await System.IO.File.ReadAllTextAsync(filePath);
-        return JsonSerializer.Deserialize<List<Emissor>>(json, JsonOptions) ?? new List<Emissor>();
     }
 }

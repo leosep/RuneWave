@@ -23,59 +23,56 @@ public class SongsController : Controller
         _logger = logger;
     }
 
-    public async Task<IActionResult> Index(string search = "", int page = 1)
+    private const int PageSize = 50;
+
+    private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+    public async Task<IActionResult> Index(string search = "", string sort = "title", int page = 1)
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        _logger.LogInformation("Index called with search='{Search}', page={Page}, userId={UserId}", search, page, userId);
+        page = Math.Max(1, page);
+        var query = _context.SongsMatching(UserId, search).AsNoTracking();
+        var totalSongs = await query.CountAsync();
+        var songs = await Sorted(query, sort)
+            .Skip((page - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync();
 
-        try
-        {
-            var query = _context.Songs.Where(s => s.UserId == userId);
+        ViewBag.Search = search;
+        ViewBag.Sort = sort;
+        ViewBag.CurrentPage = page;
+        ViewBag.TotalSongs = totalSongs;
+        ViewBag.HasMore = page * PageSize < totalSongs;
 
-            if (!string.IsNullOrEmpty(search))
-            {
-                var searchLower = search.ToLower();
-                query = query.Where(s =>
-                    s.Title.ToLower().Contains(searchLower) ||
-                    (s.Artist != null && s.Artist.ToLower().Contains(searchLower)) ||
-                    (s.Album != null && s.Album.ToLower().Contains(searchLower)));
-            }
-
-            const int pageSize = 12;
-            var totalSongs = await query.CountAsync();
-            var songs = await query
-                .OrderBy(s => s.Title)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync();
-
-            _logger.LogInformation("Returning {Count} songs, IDs: {Ids}", songs.Count, string.Join(", ", songs.Select(s => s.Id)));
-
-            // Get user's playlists for the "Add to Playlist" functionality
-            var playlists = await _context.Playlists
-                .Where(p => p.UserId == userId)
-                .OrderBy(p => p.Name)
-                .ToListAsync();
-
-            ViewBag.Search = search;
-            ViewBag.CurrentPage = page;
-            ViewBag.TotalPages = (int)Math.Ceiling(totalSongs / (double)pageSize);
-            ViewBag.Playlists = playlists;
-
-            return View(songs);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error in Index action with search='{Search}', userId={UserId}", search, userId);
-            throw;
-        }
+        return View(songs);
     }
+
+    /// <summary>The whole list behind the Songs page, so playing it is not limited to the loaded rows.</summary>
+    [HttpGet]
+    public async Task<IActionResult> QueueJson(string search = "", string sort = "title")
+    {
+        var songs = await Sorted(_context.SongsMatching(UserId, search), sort)
+            .Take(2000)
+            .Select(s => new { s.Id, s.Title, s.Artist, s.Album, Art = s.AlbumArtUrl })
+            .ToListAsync();
+        return Json(songs);
+    }
+
+    private static IQueryable<Song> Sorted(IQueryable<Song> query, string sort) => sort switch
+    {
+        "artist" => query.OrderBy(s => s.Artist).ThenBy(s => s.Album).ThenBy(s => s.Title).ThenBy(s => s.Id),
+        "album" => query.OrderBy(s => s.Album).ThenBy(s => s.Title).ThenBy(s => s.Id),
+        "recent" => query.OrderByDescending(s => s.UploadedAt).ThenByDescending(s => s.Id),
+        _ => query.OrderBy(s => s.Title).ThenBy(s => s.Id)
+    };
 
     [HttpPost]
     public async Task<IActionResult> Scan()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        await _scannerService.ScanAndImportSongsAsync(userId);
+        var added = await _scannerService.ScanAndImportSongsAsync(UserId);
+        if (Request.Headers["X-Requested-With"] == "XMLHttpRequest")
+        {
+            return Json(new { success = added != null, added });
+        }
         return RedirectToAction("Index");
     }
 
@@ -116,43 +113,13 @@ public class SongsController : Controller
 
     public async Task<IActionResult> RecentlyPlayed()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        _logger.LogInformation("RecentlyPlayed called for user {UserId}", userId);
+        return View(await _context.RecentlyPlayed(UserId, 50).AsNoTracking().ToListAsync());
+    }
 
-        // Get the most recent play history entries
-        var recentHistory = await _context.PlayedHistories
-            .Where(h => h.UserId == userId)
-            .OrderByDescending(h => h.PlayedAt)
-            .Take(50) // Take more to get distinct songs
-            .ToListAsync();
-
-        _logger.LogInformation("Found {Count} played history entries for user {UserId}", recentHistory.Count, userId);
-
-        // Get distinct songs by taking the first occurrence of each song
-        var seenSongIds = new HashSet<int>();
-        var recentSongs = new List<Song>();
-
-        foreach (var history in recentHistory)
-        {
-            if (!seenSongIds.Contains(history.SongId))
-            {
-                var song = await _context.Songs.FindAsync(history.SongId);
-                if (song != null)
-                {
-                    recentSongs.Add(song);
-                    seenSongIds.Add(history.SongId);
-                }
-                else
-                {
-                    _logger.LogWarning("Song with ID {SongId} not found for user {UserId}", history.SongId, userId);
-                }
-            }
-
-            if (recentSongs.Count >= 20) break;
-        }
-
-        _logger.LogInformation("Returning {Count} recent songs for user {UserId}", recentSongs.Count, userId);
-        return View(recentSongs);
+    [HttpGet]
+    public async Task<IActionResult> FavoriteIds()
+    {
+        return Json(await _context.Favorites.Where(f => f.UserId == UserId).Select(f => f.SongId).ToListAsync());
     }
 
     [HttpPost]
@@ -195,7 +162,7 @@ public class SongsController : Controller
         }
 
         await _context.SaveChangesAsync();
-        return Ok();
+        return Json(new { success = true, favorite = existing == null });
     }
 
     public async Task<IActionResult> Favorites()
@@ -205,7 +172,7 @@ public class SongsController : Controller
 
         var favorites = await _context.Favorites
             .Where(f => f.UserId == userId)
-            .Include(f => f.Song)
+            .OrderByDescending(f => f.AddedAt)
             .Select(f => f.Song)
             .ToListAsync();
 

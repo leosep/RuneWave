@@ -1,671 +1,300 @@
-let currentAudio = null;
-let currentSong = null;
-let playlist = [];
-let currentIndex = -1;
-let isLoading = false;
-let loopMode = 'none';
-let shuffleOn = false;
-let volume = 50;
-let lastSave = 0;
-let isMuted = false;
-let prevVolume = 50;
-let _radioLoadTimer = null;
-let _playGen = 0;
+// Playback engine: one audio element, the queue, and the state kept between visits.
+// It knows nothing about the page; site.js draws it through Player.on().
+const Player = (() => {
+    const QUEUE_KEY = 'rw_queue';
+    const POSITION_KEY = 'rw_position';
+    const RADIO_TIMEOUT = 15000;
 
-const STORAGE_KEY = 'rw_player_state';
+    const audio = new Audio();
+    audio.preload = 'metadata';
 
-function savePlayerState() {
-    try {
-        const state = {
-            song: currentSong,
-            index: currentIndex,
-            playlist: playlist.map(s => ({ id: s.id, title: s.title, artist: s.artist, albumArtUrl: s.albumArtUrl, filePath: s.filePath })),
-            time: currentAudio ? currentAudio.currentTime : 0,
-            playing: currentAudio ? !currentAudio.paused : false,
-            loop: loopMode,
-            shuffle: shuffleOn,
-            volume: volume
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {}
-}
+    const listeners = [];
+    let queue = [];          // tracks, each with a uid so that the same song can appear twice
+    let index = -1;
+    let original = [];       // uids in their unshuffled order
+    let context = '';        // the list the queue came from, e.g. "playlist:5"
+    let shuffle = false;
+    let repeat = 'none';     // none | all | one
+    let volume = 70;
+    let muted = false;
+    let loading = false;
+    let counted = false;     // whether this play was already added to the history
+    let startAt = 0;         // position to resume from once the audio is ready
+    let radioTimer = null;
+    let nextUid = 1;
+    let lastPositionSave = 0;
 
-function loadPlayerState() {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return null;
-        return JSON.parse(raw);
-    } catch (e) {
-        localStorage.removeItem(STORAGE_KEY);
-        return null;
-    }
-}
+    const current = () => queue[index] || null;
+    const isRadio = t => !!t && t.kind === 'radio';
+    const keyOf = t => `${t.kind || 'song'}:${t.id}`;
+    const hasSource = () => audio.hasAttribute('src');
+    const emit = type => listeners.forEach(fn => fn(type));
+    const withUid = t => ({
+        id: String(t.id), kind: t.kind || 'song', title: t.title || 'Unknown',
+        artist: t.artist || '', album: t.album || '', art: t.art || '', uid: nextUid++
+    });
 
-function clearPlayerState() {
-    localStorage.removeItem(STORAGE_KEY);
-}
-
-function destroyAudio() {
-    if (_radioLoadTimer) { clearTimeout(_radioLoadTimer); _radioLoadTimer = null; }
-    if (currentAudio) {
-        currentAudio.pause();
-        currentAudio.src = '';
-        currentAudio.load();
-    }
-}
-
-function playSong(songId, songTitle, filePath, buttonId, albumArtUrl) {
-    destroyAudio();
-    _playGen++; var gen = _playGen;
-
-    const existingIdx = playlist.findIndex(s => s.id === songId);
-    if (existingIdx >= 0) {
-        currentIndex = existingIdx;
-    } else {
-        playlist = [{ id: songId, title: songTitle, filePath: filePath }];
-        currentIndex = 0;
+    function savePosition() {
+        if (!current()) return;
+        lastPositionSave = Date.now();
+        try {
+            localStorage.setItem(POSITION_KEY, JSON.stringify({ time: startAt || audio.currentTime, playing: hasSource() && !audio.paused }));
+        } catch { /* storage full or blocked: playback still works */ }
     }
 
-    showLoadingSpinner(buttonId);
-    currentSong = { id: songId, title: songTitle, albumArtUrl: albumArtUrl || '' };
-    const artistEl = buttonId ? document.querySelector('#' + buttonId + ' ~ .song-artist, #' + buttonId + ' + .song-artist, #' + buttonId).closest('.song-card')?.querySelector('.song-artist') : null;
-    if (artistEl) currentSong.artist = artistEl.textContent;
-
-    const streamUrl = filePath && filePath !== '' ? filePath : '/Songs/Stream/' + songId;
-    currentAudio = new Audio(streamUrl);
-
-    document.getElementById('player-progress').value = 0;
-    document.getElementById('player-progress').max = 1;
-    document.getElementById('player-current-time').textContent = '0:00';
-    document.getElementById('player-duration').textContent = '0:00';
-    updateProgressFill(0, 1);
-
-    currentAudio.addEventListener('loadedmetadata', function() {
-        updatePlayerArt(albumArtUrl || '');
-        document.getElementById('player-song-title').textContent = songTitle || 'Unknown';
-        document.getElementById('player-progress').max = currentAudio.duration;
-        document.getElementById('player-duration').textContent = formatTime(currentAudio.duration);
-        updatePlayerUI();
-    });
-
-    currentAudio.addEventListener('canplay', function() {
-        hideLoadingSpinner(buttonId);
-        if (!buttonId) document.getElementById('play-icon').textContent = '⏸';
-        updatePlayerUI();
-    });
-
-    currentAudio.addEventListener('timeupdate', function() {
-        if (gen !== _playGen) return;
-        const t = currentAudio.currentTime;
-        const d = currentAudio.duration || 1;
-        document.getElementById('player-progress').value = t;
-        document.getElementById('player-current-time').textContent = formatTime(t);
-        updateProgressFill(t, d);
-        const now = Date.now();
-        if (now - lastSave > 5000) { savePlayerState(); lastSave = now; }
-    });
-
-    currentAudio.addEventListener('ended', function() {
-        if (gen !== _playGen) return;
-        document.getElementById('play-icon').textContent = '▶';
-        fetch('/Songs/TrackPlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ songId: songId }) });
-        nextSong();
-    });
-
-    currentAudio.addEventListener('error', function() {
-        if (gen !== _playGen) return;
-        hideLoadingSpinner(buttonId);
-        if (!buttonId) document.getElementById('play-icon').textContent = '▶';
-    });
-
-    currentAudio.volume = volume / 100;
-    currentAudio.play();
-
-    fetch('/Songs/TrackPlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ songId: songId }) });
-    updatePlayerUI();
-    savePlayerState();
-}
-
-function playStreamUrl(id, name, country, buttonId) {
-    destroyAudio();
-    _playGen++; var gen = _playGen;
-
-    updatePlayerArt('');
-    document.getElementById('player-song-title').textContent = name || 'Unknown';
-    document.getElementById('player-artist').textContent = country || '';
-    document.getElementById('player-progress').value = 0;
-    document.getElementById('player-progress').max = 1;
-    document.getElementById('player-current-time').textContent = '0:00';
-    document.getElementById('player-duration').textContent = '∞';
-    document.getElementById('play-icon').textContent = '⏸';
-    updateProgressFill(0, 1);
-
-    const songId = 'stream-' + id;
-    playlist = [{ id: songId, title: name, artist: country, filePath: '/Emissors/Stream/' + id }];
-    currentIndex = 0;
-    currentSong = { id: songId, title: name, artist: country, albumArtUrl: '' };
-    showLoadingSpinner(buttonId);
-    currentAudio = new Audio('/Emissors/Stream/' + id);
-
-    _radioLoadTimer = setTimeout(function() {
-        hideLoadingSpinner(buttonId);
-        document.getElementById('play-icon').textContent = '▶';
-        destroyAudio();
-        alert('Could not connect to the radio station. The stream may be offline or the server is unreachable.');
-    }, 15000);
-
-    currentAudio.addEventListener('loadedmetadata', function() {
-        if (gen !== _playGen) return;
-        clearTimeout(_radioLoadTimer); _radioLoadTimer = null;
-        hideLoadingSpinner(buttonId);
-        updatePlayerUI();
-    });
-
-    currentAudio.addEventListener('canplay', function() {
-        if (gen !== _playGen) return;
-        clearTimeout(_radioLoadTimer); _radioLoadTimer = null;
-        hideLoadingSpinner(buttonId);
-        updatePlayerUI();
-    });
-
-    currentAudio.addEventListener('error', function() {
-        if (gen !== _playGen) return;
-        clearTimeout(_radioLoadTimer); _radioLoadTimer = null;
-        hideLoadingSpinner(buttonId);
-        if (!buttonId) document.getElementById('play-icon').textContent = '▶';
-        alert('Could not play the radio station. The stream may be offline.');
-    });
-
-    currentAudio.volume = volume / 100;
-    currentAudio.play().catch(function() {
-        clearTimeout(_radioLoadTimer); _radioLoadTimer = null;
-        hideLoadingSpinner(buttonId);
-        alert('Could not play the radio station. The stream may be offline.');
-    });
-
-    updatePlayerUI();
-    savePlayerState();
-}
-
-function playSongExt(songId, songTitle, songArtist, songArtUrl, buttonId) {
-    destroyAudio();
-    _playGen++; var gen = _playGen;
-
-    const existingIdx = playlist.findIndex(s => s.id === songId);
-    if (existingIdx >= 0) {
-        currentIndex = existingIdx;
-    } else if (playlist.length === 0 || (playlist.length === 1 && playlist[0].id === songId)) {
-        playlist = [{ id: songId, title: songTitle, artist: songArtist, albumArtUrl: songArtUrl, filePath: '/Songs/Stream/' + songId }];
-        currentIndex = 0;
-    } else {
-        currentIndex = playlist.length;
-        playlist.push({ id: songId, title: songTitle, artist: songArtist, albumArtUrl: songArtUrl, filePath: '/Songs/Stream/' + songId });
+    function saveQueue() {
+        try {
+            localStorage.setItem(QUEUE_KEY, JSON.stringify({ queue, index, original, context, shuffle, repeat, volume, muted, nextUid }));
+        } catch { /* see above */ }
     }
 
-    currentSong = { id: songId, title: songTitle, artist: songArtist, albumArtUrl: songArtUrl };
-    showLoadingSpinner(buttonId);
-
-    const streamUrl = '/Songs/Stream/' + songId;
-    currentAudio = new Audio(streamUrl);
-
-    document.getElementById('player-progress').value = 0;
-    document.getElementById('player-progress').max = 1;
-    document.getElementById('player-current-time').textContent = '0:00';
-    document.getElementById('player-duration').textContent = '0:00';
-    updateProgressFill(0, 1);
-
-    currentAudio.addEventListener('loadedmetadata', function() {
-        if (gen !== _playGen) return;
-        updatePlayerArt(songArtUrl);
-        document.getElementById('player-song-title').textContent = songTitle || 'Unknown';
-        document.getElementById('player-artist').textContent = songArtist || '';
-        document.getElementById('player-progress').max = currentAudio.duration;
-        document.getElementById('player-duration').textContent = formatTime(currentAudio.duration);
-    });
-
-    currentAudio.addEventListener('canplay', function() {
-        if (gen !== _playGen) return;
-        hideLoadingSpinner(buttonId);
-        if (!buttonId) document.getElementById('play-icon').textContent = '⏸';
-        updatePlayerUI();
-    });
-
-    currentAudio.addEventListener('timeupdate', function() {
-        if (gen !== _playGen) return;
-        const t = currentAudio.currentTime;
-        const d = currentAudio.duration || 1;
-        document.getElementById('player-progress').value = t;
-        document.getElementById('player-current-time').textContent = formatTime(t);
-        updateProgressFill(t, d);
-        const now = Date.now();
-        if (now - lastSave > 5000) { savePlayerState(); lastSave = now; }
-    });
-
-    currentAudio.addEventListener('ended', function() {
-        if (gen !== _playGen) return;
-        document.getElementById('play-icon').textContent = '▶';
-        fetch('/Songs/TrackPlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ songId: songId }) });
-        nextSong();
-    });
-
-    currentAudio.addEventListener('error', function() {
-        if (gen !== _playGen) return;
-        hideLoadingSpinner(buttonId);
-        if (!buttonId) document.getElementById('play-icon').textContent = '▶';
-    });
-
-    currentAudio.volume = volume / 100;
-    currentAudio.play();
-
-    fetch('/Songs/TrackPlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ songId: songId }) });
-    updatePlayerUI();
-    savePlayerState();
-}
-
-function updatePlayerArt(artUrl) {
-    const artEl = document.getElementById('player-art');
-    if (!artEl) return;
-    if (artUrl && !artUrl.includes('via.placeholder.com')) {
-        artEl.innerHTML = '<img src="' + artUrl + '" alt="">';
-    } else {
-        artEl.innerHTML = '<div class="player-art-placeholder">♪</div>';
+    function changed() {
+        saveQueue();
+        savePosition();
+        emit('change');
     }
-}
 
-function updateProgressFill(t, d) {
-    const pct = Math.min((t / d) * 100, 100);
-    const fill = document.getElementById('progress-fill');
-    const thumb = document.getElementById('progress-thumb');
-    if (fill) fill.style.width = pct + '%';
-    if (thumb) thumb.style.left = pct + '%';
-}
-
-function togglePlayPause() {
-    if (isLoading || !currentAudio) return;
-    if (currentAudio.paused) {
-        currentAudio.play();
-        document.getElementById('play-icon').textContent = '⏸';
-    } else {
-        currentAudio.pause();
-        document.getElementById('play-icon').textContent = '▶';
-    }
-    savePlayerState();
-}
-
-function nextSong() {
-    if (playlist.length === 0) return;
-    let nextIdx;
-
-    if (loopMode === 'one') {
-        nextIdx = currentIndex;
-    } else if (shuffleOn) {
-        if (playlist.length <= 1) { nextIdx = 0; }
-        else { do { nextIdx = Math.floor(Math.random() * playlist.length); } while (nextIdx === currentIndex); }
-    } else {
-        if (currentIndex < playlist.length - 1) {
-            nextIdx = currentIndex + 1;
-        } else if (loopMode === 'all') {
-            nextIdx = 0;
-        } else {
-            currentAudio = null;
-            currentSong = null;
-            updatePlayerUI();
-            savePlayerState();
-            return;
+    function shuffled(list) {
+        const a = [...list];
+        for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
         }
+        return a;
     }
 
-    currentIndex = nextIdx;
-    const song = playlist[currentIndex];
-    playSong(song.id, song.title, song.filePath, undefined, song.albumArtUrl);
-}
-
-function prevSong() {
-    if (playlist.length === 0) return;
-    let prevIdx;
-
-    if (loopMode === 'one') {
-        prevIdx = currentIndex;
-    } else if (shuffleOn) {
-        if (playlist.length <= 1) { prevIdx = 0; }
-        else { do { prevIdx = Math.floor(Math.random() * playlist.length); } while (prevIdx === currentIndex); }
-    } else {
-        if (currentIndex > 0) {
-            prevIdx = currentIndex - 1;
-        } else if (loopMode === 'all') {
-            prevIdx = playlist.length - 1;
-        } else { return; }
+    function unload() {
+        clearTimeout(radioTimer);
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
     }
 
-    currentIndex = prevIdx;
-    const song = playlist[currentIndex];
-    playSong(song.id, song.title, song.filePath, undefined, song.albumArtUrl);
-}
-
-function toggleLoop() {
-    const modes = ['none', 'one', 'all'];
-    const idx = modes.indexOf(loopMode);
-    loopMode = modes[(idx + 1) % modes.length];
-
-    const btn = document.getElementById('loop-btn');
-    const badge = document.getElementById('loop-badge');
-    const icon = document.getElementById('loop-icon');
-    if (btn) {
-        const titles = { 'none': 'Repeat off', 'one': 'Repeat one', 'all': 'Repeat all' };
-        btn.title = titles[loopMode];
-        btn.classList.toggle('active', loopMode !== 'none');
-    }
-    if (badge) badge.classList.toggle('hidden', loopMode !== 'one');
-    savePlayerState();
-}
-
-function toggleShuffle() {
-    shuffleOn = !shuffleOn;
-    const btn = document.getElementById('shuffle-btn');
-    if (btn) {
-        btn.classList.toggle('active', shuffleOn);
-        btn.title = shuffleOn ? 'Shuffle on' : 'Shuffle off';
-    }
-    savePlayerState();
-}
-
-function toggleMute() {
-    if (!currentAudio) return;
-    isMuted = !isMuted;
-    if (isMuted) {
-        prevVolume = volume;
-        volume = 0;
-        currentAudio.volume = 0;
-    } else {
-        volume = prevVolume || 50;
-        currentAudio.volume = volume / 100;
-    }
-    const slider = document.getElementById('volume-slider');
-    const fill = document.getElementById('volume-fill');
-    if (slider) slider.value = volume;
-    if (fill) fill.style.width = volume + '%';
-}
-
-function setVolume(value) {
-    volume = parseInt(value);
-    isMuted = false;
-    if (currentAudio) currentAudio.volume = volume / 100;
-    const fill = document.getElementById('volume-fill');
-    if (fill) fill.style.width = volume + '%';
-}
-
-function seekTo(value) {
-    if (currentAudio && currentSong && currentSong.id && currentSong.id.toString().startsWith('stream-')) return;
-    if (currentAudio && isFinite(currentAudio.duration)) {
-        currentAudio.currentTime = value;
-        updateProgressFill(value, currentAudio.duration);
-    }
-}
-
-function formatTime(seconds) {
-    if (isNaN(seconds) || seconds < 0) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-function showLoadingSpinner(buttonId) {
-    isLoading = true;
-    if (buttonId) {
-        const playBtn = document.getElementById(buttonId);
-        if (!playBtn) return;
-        const spinner = playBtn.querySelector('.play-spinner-' + buttonId.split('-').pop());
-        const icon = playBtn.querySelector('.play-icon-' + buttonId.split('-').pop());
-        if (playBtn && spinner && icon) { playBtn.disabled = true; spinner.classList.remove('hidden'); icon.classList.add('hidden'); }
-    } else {
-        const playBtn = document.getElementById('play-pause-btn');
-        const spinner = document.getElementById('play-spinner');
-        const icon = document.getElementById('play-icon');
-        if (playBtn && spinner && icon) { playBtn.disabled = true; spinner.classList.remove('hidden'); icon.classList.add('hidden'); }
-    }
-}
-
-function hideLoadingSpinner(buttonId) {
-    isLoading = false;
-    if (buttonId) {
-        const playBtn = document.getElementById(buttonId);
-        if (!playBtn) return;
-        const spinner = playBtn.querySelector('.play-spinner-' + buttonId.split('-').pop());
-        const icon = playBtn.querySelector('.play-icon-' + buttonId.split('-').pop());
-        if (playBtn && spinner && icon) { playBtn.disabled = false; spinner.classList.add('hidden'); icon.classList.remove('hidden'); }
-    } else {
-        const playBtn = document.getElementById('play-pause-btn');
-        const spinner = document.getElementById('play-spinner');
-        const icon = document.getElementById('play-icon');
-        if (playBtn && spinner && icon) { playBtn.disabled = false; spinner.classList.add('hidden'); icon.classList.remove('hidden'); }
-    }
-}
-
-function setPlaylist(songs) {
-    playlist = songs.map(s => ({
-        id: s.id,
-        title: s.title,
-        artist: s.artist || '',
-        albumArtUrl: s.albumArtUrl || '',
-        filePath: s.filePath || '/Songs/Stream/' + s.id
-    }));
-    currentIndex = -1;
-    savePlayerState();
-}
-
-function updatePlayerUI() {
-    const titleEl = document.getElementById('player-song-title');
-    const artistEl = document.getElementById('player-artist');
-    const playIcon = document.getElementById('play-icon');
-
-    if (currentSong) {
-        if (titleEl) titleEl.textContent = currentSong.title || 'Unknown';
-        if (artistEl) artistEl.textContent = currentSong.artist || '';
-        if (playIcon) playIcon.textContent = currentAudio && !currentAudio.paused ? '⏸' : '▶';
-    } else {
-        if (titleEl) titleEl.textContent = 'No song playing';
-        if (artistEl) artistEl.textContent = '';
-        if (playIcon) playIcon.textContent = '▶';
+    function setSource(time = 0) {
+        const t = current();
+        clearTimeout(radioTimer);
+        counted = false;
+        startAt = time;
+        audio.src = isRadio(t) ? `/Emissors/Stream/${t.id}` : `/Songs/Stream/${t.id}`;
     }
 
-    const loopBtn = document.getElementById('loop-btn');
-    const badge = document.getElementById('loop-badge');
-    if (loopBtn) {
-        const titles = { 'none': 'Repeat off', 'one': 'Repeat one', 'all': 'Repeat all' };
-        loopBtn.title = titles[loopMode];
-        loopBtn.classList.toggle('active', loopMode !== 'none');
+    function start() {
+        loading = audio.readyState < 3;
+        if (isRadio(current())) radioTimer = setTimeout(fail, RADIO_TIMEOUT);
+        audio.play().catch(e => {
+            if (e.name === 'AbortError') return;                       // another track replaced this one
+            if (e.name === 'NotAllowedError') {                        // the browser wants a click first
+                clearTimeout(radioTimer);
+                loading = false;
+                emit('change');
+            } else fail();
+        });
     }
-    if (badge) badge.classList.toggle('hidden', loopMode !== 'one');
 
-    const shuffleBtn = document.getElementById('shuffle-btn');
-    if (shuffleBtn) {
-        shuffleBtn.classList.toggle('active', shuffleOn);
-        shuffleBtn.title = shuffleOn ? 'Shuffle on' : 'Shuffle off';
+    function fail() {
+        if (!hasSource()) return;                                      // already handled
+        const radio = isRadio(current());
+        unload();
+        loading = false;
+        startAt = 0;
+        emit(radio ? 'radio-error' : 'song-error');
+        changed();
     }
-}
 
-function toggleFavorite(songId) {
-    if (!songId || songId === 0) { alert('Invalid song ID.'); return; }
-    fetch('/Songs/ToggleFavorite', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ songId: songId })
-    }).then(r => {
-        if (r.ok) alert('Favorite toggled!');
-        else return r.text().then(t => alert('Error: ' + t));
-    }).catch(() => alert('Network error'));
-}
+    function go(i) {
+        index = i;
+        setSource();
+        start();
+        changed();
+    }
 
-let currentAddSongId = null;
+    audio.addEventListener('loadedmetadata', () => {
+        if (startAt && isFinite(audio.duration)) audio.currentTime = Math.min(startAt, audio.duration);
+        startAt = 0;
+        emit('time');
+    });
+    audio.addEventListener('playing', () => {
+        clearTimeout(radioTimer);
+        loading = false;
+        if (!counted && !isRadio(current())) { counted = true; emit('played'); }
+        savePosition();
+        emit('change');
+    });
+    audio.addEventListener('waiting', () => { if (!audio.paused) { loading = true; emit('change'); } });
+    audio.addEventListener('pause', () => {
+        if (audio.ended) return;                                       // 'ended' decides what comes next
+        loading = false;
+        savePosition();
+        emit('change');
+    });
+    audio.addEventListener('timeupdate', () => {
+        if (!hasSource()) return;
+        emit('time');
+        if (Date.now() - lastPositionSave > 5000) savePosition();
+    });
+    audio.addEventListener('ended', () => {
+        if (repeat === 'one') { audio.currentTime = 0; counted = false; start(); }
+        else api.next();
+    });
+    audio.addEventListener('error', fail);
+    window.addEventListener('pagehide', savePosition);
 
-function showPlayerPlaylistMenu() {
-    const menu = document.getElementById('player-playlist-menu');
-    if (menu) { menu.classList.toggle('hidden'); return; }
-    if (!currentSong) { alert('No song playing'); return; }
-    currentAddSongId = currentSong.id;
+    const api = {
+        on(fn) { listeners.push(fn); },
+        keyOf,
+        isRadio,
+        get current() { return current(); },
+        get playing() { return hasSource() && !audio.paused; },
+        get loading() { return loading; },
+        get context() { return context; },
+        get shuffle() { return shuffle; },
+        get repeat() { return repeat; },
+        get volume() { return muted ? 0 : volume; },
+        get time() { return startAt || (hasSource() ? audio.currentTime : 0); },
+        get duration() { return hasSource() && isFinite(audio.duration) ? audio.duration : 0; },
+        get upcoming() { return queue.slice(index + 1); },
 
-    const container = document.createElement('div');
-    container.id = 'player-playlist-menu';
-    container.className = 'absolute bottom-full right-0 mb-2 w-64 bg-gray-800 rounded-lg shadow-xl border border-gray-700 z-50 max-h-64 overflow-y-auto';
-
-    const header = document.createElement('div');
-    header.className = 'p-3 border-b border-gray-700 font-semibold text-sm text-gray-300';
-    header.textContent = 'Add to playlist';
-    container.appendChild(header);
-
-    const list = document.createElement('div');
-    list.id = 'playlist-menu-list';
-    list.className = 'p-2';
-    const spinner = document.createElement('div');
-    spinner.className = 'text-center text-gray-400 py-4 text-sm';
-    spinner.textContent = 'Loading...';
-    list.appendChild(spinner);
-    container.appendChild(list);
-
-    const createBtn = document.createElement('button');
-    createBtn.className = 'w-full p-3 border-t border-gray-700 text-green-400 hover:text-green-300 text-sm flex items-center justify-center hover:bg-gray-700 transition-colors';
-    createBtn.textContent = '+ New Playlist';
-    createBtn.onclick = function() {
-        const name = prompt('Playlist name:');
-        if (name && name.trim()) {
-            fetch('/Playlists/Create', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-                body: new URLSearchParams({ name: name.trim() })
-            }).then(r => r.json()).then(result => {
-                if (result.success) { addToPlayerPlaylist(result.id); container.remove(); }
-            });
+        /** Plays a list from one of its tracks; with no start, from the first (or a random one when shuffling). */
+        play(tracks, startIndex = null, newContext = '') {
+            if (!tracks.length) return;
+            let list = tracks.map(withUid);
+            original = list.map(t => t.uid);
+            context = newContext;
+            let i = startIndex ?? (shuffle ? Math.floor(Math.random() * list.length) : 0);
+            if (shuffle) {
+                const first = list[i];
+                list = [first, ...shuffled(list.filter(t => t !== first))];
+                i = 0;
+            }
+            queue = list;
+            go(i);
+        },
+        toggle() {
+            if (!current()) return;
+            if (!api.playing) {
+                if (!hasSource()) setSource(startAt);
+                start();
+                emit('change');
+            } else if (isRadio(current())) {
+                // Pausing live radio drops the connection, so that resuming returns to the live signal.
+                unload();
+                loading = false;
+                changed();
+            } else audio.pause();
+        },
+        next() {
+            if (!queue.length) return;
+            if (index < queue.length - 1) go(index + 1);
+            else if (repeat === 'all') go(0);
+            else if (!isRadio(current())) {                            // end of the queue
+                audio.pause();
+                audio.currentTime = 0;
+                counted = false;
+                changed();
+            }
+        },
+        prev() {
+            if (!queue.length) return;
+            const radio = isRadio(current());
+            if (!radio && audio.currentTime > 3) api.seek(0);
+            else if (index > 0) go(index - 1);
+            else if (repeat === 'all') go(queue.length - 1);
+            else api.seek(0);
+        },
+        jumpTo(uid) {
+            const i = queue.findIndex(t => t.uid === uid);
+            if (i >= 0) go(i);
+        },
+        seek(seconds) {
+            if (isRadio(current()) || !api.duration) return;
+            audio.currentTime = Math.max(0, Math.min(seconds, api.duration));
+            emit('time');
+        },
+        playNext(track) {
+            if (!current()) { api.play([track]); return; }
+            queue.splice(index + 1, 0, { ...withUid(track), queued: true });
+            changed();
+        },
+        addToQueue(track) {
+            if (!current()) { api.play([track]); return; }
+            let i = index + 1;
+            while (queue[i]?.queued) i++;                              // after what was queued by hand
+            queue.splice(i, 0, { ...withUid(track), queued: true });
+            changed();
+        },
+        removeFromQueue(uid) {
+            const i = queue.findIndex(t => t.uid === uid);
+            if (i > index) { queue.splice(i, 1); changed(); }
+        },
+        clearUpcoming() { queue.length = index + 1; changed(); },
+        toggleShuffle() {
+            shuffle = !shuffle;
+            const now = current();
+            if (now) {
+                const queued = queue.slice(index + 1).filter(t => t.queued);
+                const rest = queue.filter(t => t !== now && !t.queued);
+                if (shuffle) {
+                    queue = [now, ...queued, ...shuffled(rest)];
+                    index = 0;
+                } else {
+                    const position = new Map(original.map((uid, i) => [uid, i]));
+                    queue = [...rest, ...(position.has(now.uid) ? [now] : [])]
+                        .sort((a, b) => position.get(a.uid) - position.get(b.uid));
+                    if (!position.has(now.uid)) queue.unshift(now);
+                    index = queue.indexOf(now);
+                    queue.splice(index + 1, 0, ...queued);
+                }
+            }
+            changed();
+        },
+        cycleRepeat() {
+            repeat = { none: 'all', all: 'one', one: 'none' }[repeat];
+            changed();
+        },
+        setVolume(value) {
+            volume = Math.max(0, Math.min(100, Math.round(value)));
+            muted = false;
+            audio.volume = volume / 100;
+            changed();
+        },
+        toggleMute() {
+            if (volume === 0) { volume = 50; muted = false; }
+            else muted = !muted;
+            audio.volume = api.volume / 100;
+            changed();
+        },
+        /** Forgets what was playing, for when the user logs out. */
+        reset() {
+            unload();
+            queue = []; index = -1; original = []; context = ''; startAt = 0;
+            saveQueue();
+            localStorage.removeItem(POSITION_KEY);
+            emit('change');
+        },
+        restore() {
+            localStorage.removeItem('rw_player_state');                // format used by older versions
+            let position = {};
+            try {
+                const s = JSON.parse(localStorage.getItem(QUEUE_KEY)) || {};
+                position = JSON.parse(localStorage.getItem(POSITION_KEY)) || {};
+                queue = s.queue || [];
+                index = queue[s.index] ? s.index : -1;
+                original = s.original || [];
+                context = s.context || '';
+                shuffle = !!s.shuffle;
+                repeat = s.repeat || 'none';
+                volume = s.volume ?? 70;
+                muted = !!s.muted;
+                nextUid = s.nextUid || 1;
+            } catch { queue = []; index = -1; }
+            audio.volume = api.volume / 100;
+            if (current() && (position.playing || !isRadio(current()))) {
+                setSource(position.time || 0);
+                counted = true;                                        // same play as before the reload
+                if (position.playing) start();
+            }
+            emit('change');
         }
     };
-    container.appendChild(createBtn);
-
-    const playerBar = document.querySelector('.fixed.bottom-0');
-    if (playerBar) playerBar.appendChild(container);
-
-    fetch('/Playlists/ListJson', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(r => r.json()).then(playlists => {
-            list.innerHTML = '';
-            if (playlists.length === 0) { list.innerHTML = '<div class="text-center text-gray-500 py-4 text-sm">No playlists yet</div>'; return; }
-            playlists.forEach(p => {
-                const btn = document.createElement('button');
-                btn.className = 'w-full text-left px-3 py-2 rounded hover:bg-gray-700 text-sm text-gray-200 transition-colors';
-                btn.textContent = p.name;
-                btn.onclick = function() { addToPlayerPlaylist(p.id); container.remove(); };
-                list.appendChild(btn);
-            });
-        }).catch(() => { list.innerHTML = '<div class="text-center text-red-400 py-4 text-sm">Failed to load</div>'; });
-}
-
-function addToPlayerPlaylist(playlistId) {
-    if (!currentAddSongId) return;
-    fetch('/Playlists/AddSong', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-        body: new URLSearchParams({ playlistId: playlistId, songId: currentAddSongId })
-    }).then(r => r.json()).then(result => {
-        if (result.success) alert('Song added to playlist!');
-        else alert(result.message || 'Failed to add');
-    });
-}
-
-document.addEventListener('DOMContentLoaded', function() {
-    const state = loadPlayerState();
-    if (state && state.song && state.playlist && state.playlist.length > 0) {
-        playlist = state.playlist;
-        currentIndex = state.index;
-        currentSong = state.song;
-        loopMode = state.loop || 'none';
-        shuffleOn = state.shuffle || false;
-        volume = state.volume || 50;
-
-        const volumeSlider = document.getElementById('volume-slider');
-        const volumeFill = document.getElementById('volume-fill');
-        if (volumeSlider) volumeSlider.value = volume;
-        if (volumeFill) volumeFill.style.width = volume + '%';
-
-        var restoreUrl = '';
-        if (playlist[currentIndex] && playlist[currentIndex].filePath) {
-            restoreUrl = playlist[currentIndex].filePath;
-        } else {
-            restoreUrl = '/Songs/Stream/' + currentSong.id;
-        }
-        if (!restoreUrl) { clearPlayerState(); currentAudio = null; currentSong = null; updatePlayerUI(); return; }
-
-        _playGen++; var gen = _playGen;
-        currentAudio = new Audio(restoreUrl);
-
-        currentAudio.addEventListener('loadedmetadata', function() {
-            if (gen !== _playGen) return;
-            updatePlayerArt(currentSong.albumArtUrl || '');
-            document.getElementById('player-song-title').textContent = currentSong.title || 'Unknown';
-            document.getElementById('player-artist').textContent = currentSong.artist || '';
-            if (isFinite(currentAudio.duration)) {
-                document.getElementById('player-progress').max = currentAudio.duration;
-                document.getElementById('player-duration').textContent = formatTime(currentAudio.duration);
-                const seekTime = Math.min(state.time || 0, currentAudio.duration);
-                currentAudio.currentTime = seekTime;
-                updateProgressFill(seekTime, currentAudio.duration);
-            } else {
-                document.getElementById('player-progress').max = 1;
-                document.getElementById('player-duration').textContent = '∞';
-                updateProgressFill(0, 1);
-            }
-            updatePlayerUI();
-            if (state.playing) currentAudio.play().catch(function() {});
-        });
-
-        currentAudio.addEventListener('canplay', function() { if (gen !== _playGen) return; hideLoadingSpinner(); updatePlayerUI(); });
-
-        currentAudio.addEventListener('timeupdate', function() {
-            if (gen !== _playGen) return;
-            if (!currentAudio) return;
-            const t = currentAudio.currentTime;
-            const d = currentAudio.duration || 1;
-            document.getElementById('player-progress').value = t;
-            document.getElementById('player-current-time').textContent = formatTime(t);
-            updateProgressFill(t, d);
-            const now = Date.now();
-            if (now - lastSave > 5000) { savePlayerState(); lastSave = now; }
-        });
-
-        currentAudio.addEventListener('ended', function() {
-            if (gen !== _playGen) return;
-            document.getElementById('play-icon').textContent = '▶';
-            if (currentSong.id && !currentSong.id.toString().startsWith('stream-')) {
-                fetch('/Songs/TrackPlay', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ songId: currentSong.id }) });
-            }
-            nextSong();
-        });
-
-        currentAudio.addEventListener('error', function() {
-            if (gen !== _playGen) return;
-            hideLoadingSpinner();
-            document.getElementById('play-icon').textContent = '▶';
-            clearPlayerState();
-            currentAudio = null;
-            currentSong = null;
-            updatePlayerUI();
-        });
-
-        currentAudio.volume = volume / 100;
-        updatePlayerUI();
-    }
-});
-
-document.addEventListener('keydown', function(e) {
-    if (e.code === 'Space') { e.preventDefault(); togglePlayPause(); }
-    else if (e.code === 'ArrowRight') { nextSong(); }
-    else if (e.code === 'ArrowLeft') { prevSong(); }
-});
-
-window.addEventListener('beforeunload', function() {
-    if (currentSong) savePlayerState();
-    else clearPlayerState();
-});
-
-document.addEventListener('click', function(e) {
-    const menu = document.getElementById('player-playlist-menu');
-    if (menu && !menu.contains(e.target) && e.target.id !== 'add-to-playlist-btn') {
-        menu.classList.add('hidden');
-    }
-});
+    return api;
+})();

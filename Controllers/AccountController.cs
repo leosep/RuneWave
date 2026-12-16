@@ -36,6 +36,7 @@ public class AccountController : Controller
         {
             ModelState.AddModelError(string.Empty, error.Description);
         }
+        ViewBag.Email = email;
         return View();
     }
 
@@ -53,7 +54,8 @@ public class AccountController : Controller
         {
             return RedirectToAction("Index", "Home");
         }
-        ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+        ModelState.AddModelError(string.Empty, "Incorrect email or password.");
+        ViewBag.Email = email;
         return View();
     }
 

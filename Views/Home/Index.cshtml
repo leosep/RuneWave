@@ -1,29 +1,91 @@
-﻿@{
-    ViewData["Title"] = "RuneWave";
+@model HomeViewModel
+@{
+    ViewData["Title"] = "Home";
+    ViewData["Page"] = "home";
+    var signedIn = User.Identity?.IsAuthenticated == true;
 }
-
-<div class="container mx-auto">
-    <h1 class="text-4xl font-bold mb-8">Welcome to RuneWave</h1>
-    @if (User.Identity.IsAuthenticated)
+<div class="page glow" style="--h:150">
+    @if (!signedIn)
     {
-        <p class="text-xl mb-8">Hello, @User.Identity.Name!</p>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div class="bg-gray-800 p-6 rounded-lg">
-                <h5 class="text-2xl font-semibold mb-4">Your Songs</h5>
-                <p class="text-gray-300 mb-4">Manage and play your uploaded songs.</p>
-                <a asp-controller="Songs" asp-action="Index" class="bg-green-500 hover:bg-green-400 text-white px-4 py-2 rounded">Go to Songs</a>
-            </div>
-            <div class="bg-gray-800 p-6 rounded-lg">
-                <h5 class="text-2xl font-semibold mb-4">Your Playlists</h5>
-                <p class="text-gray-300 mb-4">Create and manage your playlists.</p>
-                <a asp-controller="Playlists" asp-action="Index" class="bg-green-500 hover:bg-green-400 text-white px-4 py-2 rounded">Go to Playlists</a>
-            </div>
+        <div class="hero">
+            <h1>Your music, everywhere you go.</h1>
+            <p>Play your own collection, build playlists and tune in to live radio.</p>
+            <a class="btn" href="/Account/Register">Sign up free</a>
+            <a class="btn outline" href="/Account/Login">Log in</a>
         </div>
     }
     else
     {
-        <p class="text-xl mb-8">Sign in to access your music library.</p>
-        <a asp-controller="Account" asp-action="Login" class="bg-green-500 hover:bg-green-400 text-white px-4 py-2 rounded mr-4">Login</a>
-        <a asp-controller="Account" asp-action="Register" class="bg-gray-600 hover:bg-gray-500 text-white px-4 py-2 rounded">Register</a>
+        <h1>@Model.Greeting</h1>
+        <div class="tiles">
+            <a class="tile" href="/Songs/Favorites"><span class="cover liked-cover"><svg class="ic"><use href="#i-heart" /></svg></span><b>Liked Songs</b></a>
+            <a class="tile" href="/Songs"><span class="cover" style="--h:150"><svg class="ic"><use href="#i-note" /></svg></span><b>Your Songs</b></a>
+            @foreach (var p in Model.Playlists.Take(4))
+            {
+                <div class="tile" data-playlist-card="@p.Id" data-name="@p.Name" data-context-id="playlist:@p.Id">
+                    <partial name="_PlaylistCover" model="p" />
+                    <a class="cover-link" href="/Playlists/Details/@p.Id"><b>@p.Name</b></a>
+                    @if (p.PlaylistSongs.Count > 0)
+                    {
+                        <button class="play-fab" data-action="play-playlist" aria-label="Play @p.Name"><partial name="_PlayIcons" /></button>
+                    }
+                </div>
+            }
+        </div>
+        @if (Model.RecentlyAdded.Count == 0)
+        {
+            <div class="empty">
+                <svg class="ic"><use href="#i-note" /></svg>
+                <h2>Let's add some music</h2>
+                <p>Scan your music folder to import your MP3 files.</p>
+                <button class="btn" data-action="scan">Scan music folder</button>
+            </div>
+        }
     }
+
+    @if (Model.RecentlyPlayed.Count > 0)
+    {
+        <section class="shelf">
+            <div class="shelf-head"><h2>Recently played</h2><a href="/Songs/RecentlyPlayed">Show all</a></div>
+            <div class="shelf-row" data-list data-context="recent">
+                @foreach (var s in Model.RecentlyPlayed)
+                {
+                    <partial name="_SongCard" model="s" />
+                }
+            </div>
+        </section>
+    }
+    @if (Model.RecentlyAdded.Count > 0)
+    {
+        <section class="shelf">
+            <div class="shelf-head"><h2>Recently added</h2><a href="/Songs?sort=recent">Show all</a></div>
+            <div class="shelf-row" data-list data-context="added">
+                @foreach (var s in Model.RecentlyAdded)
+                {
+                    <partial name="_SongCard" model="s" />
+                }
+            </div>
+        </section>
+    }
+    @if (Model.Playlists.Count > 0)
+    {
+        <section class="shelf">
+            <div class="shelf-head"><h2>Your playlists</h2><a href="/Playlists">Show all</a></div>
+            <div class="shelf-row">
+                @foreach (var p in Model.Playlists)
+                {
+                    <partial name="_PlaylistCard" model="p" />
+                }
+            </div>
+        </section>
+    }
+    <section class="shelf">
+        <div class="shelf-head"><h2>Live radio</h2><a href="/Emissors">Show all</a></div>
+        <div class="shelf-row" data-list data-context="radio">
+            @foreach (var s in Model.Stations)
+            {
+                <partial name="_StationCard" model="s" />
+            }
+        </div>
+    </section>
 </div>

@@ -1,0 +1,9 @@
+@model Emissor
+<div class="card station" data-track data-kind="radio" data-id="@Model.Id" data-title="@Model.Name" data-artist="@Model.Country" data-album="@Model.Category" data-art="@Model.LogoUrl" title="@Model.Description">
+    <div class="card-art">
+        <partial name="_Cover" model='new CoverModel(Model.LogoUrl, Model.Name, "radio")' />
+        <button class="play-fab" data-action="play-track" aria-label="Listen to @Model.Name"><partial name="_PlayIcons" /></button>
+    </div>
+    <span class="card-title">@Model.Name</span>
+    <span class="card-sub">@Model.Category • @Model.Country</span>
+</div>

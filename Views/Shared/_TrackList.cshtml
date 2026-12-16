@@ -1,0 +1,30 @@
+@model TrackListModel
+<div class="tracks" data-list data-context="@Model.Context" data-source="@Model.Source" data-playlist="@Model.PlaylistId">
+    <div class="track-head" aria-hidden="true">
+        <span class="t-num">#</span><span>Title</span><span class="t-album">Album</span><span class="t-date">Date added</span><span></span>
+    </div>
+    @foreach (var song in Model.Songs)
+    {
+        <div class="track" data-track data-id="@song.Id" data-title="@song.Title" data-artist="@song.Artist" data-album="@song.Album" data-art="@song.AlbumArtUrl"
+             draggable="@(Model.PlaylistId != null ? "true" : "false")">
+            <div class="t-num">
+                <span class="t-index"></span>
+                <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                <button class="t-play" data-action="play-track" aria-label="Play @song.Title"><partial name="_PlayIcons" /></button>
+            </div>
+            <div class="t-main">
+                <partial name="_Cover" model="new CoverModel(song.AlbumArtUrl, song.Album ?? song.Title)" />
+                <div class="t-text">
+                    <a class="t-title" href="/Songs/Play/@song.Id" draggable="false">@song.Title</a>
+                    <span class="t-artist">@song.Artist</span>
+                </div>
+            </div>
+            <span class="t-album">@song.Album</span>
+            <span class="t-date">@song.UploadedAt.ToString("MMM d, yyyy")</span>
+            <div class="t-actions">
+                <button class="icon-btn like" data-action="like" aria-label="Save to Liked Songs" title="Save to Liked Songs"><svg class="ic"><use href="#i-heart" /></svg></button>
+                <button class="icon-btn more" data-action="track-menu" aria-label="More options for @song.Title" title="More options"><svg class="ic"><use href="#i-more" /></svg></button>
+            </div>
+        </div>
+    }
+</div>

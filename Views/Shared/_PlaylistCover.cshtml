@@ -1,0 +1,18 @@
+@model Playlist
+@{
+    var arts = Model.PlaylistSongs.OrderBy(ps => ps.Id).Select(ps => ps.Song.AlbumArtUrl)
+        .Where(Ui.HasArt).Distinct().Take(4).ToList();
+}
+@if (arts.Count == 4)
+{
+    <div class="cover mosaic">
+        @foreach (var art in arts)
+        {
+            <img src="@art" alt="" loading="lazy" draggable="false" />
+        }
+    </div>
+}
+else
+{
+    <partial name="_Cover" model='new CoverModel(arts.FirstOrDefault(), Model.Name, "playlist")' />
+}

@@ -1,142 +1,167 @@
-﻿<!DOCTYPE html>
+@{
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var userName = User.Identity?.Name ?? "";
+    var initial = userName.Length > 0 ? userName.Substring(0, 1).ToUpperInvariant() : "?";
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
     <title>@ViewData["Title"] - RuneWave</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="bg-gray-900 text-white">
-    <div id="sidebar" class="w-60 bg-black p-6 fixed h-screen overflow-y-auto z-50 hidden md:block">
-        <div class="flex justify-between items-center mb-8">
-            <a class="text-white text-2xl font-bold" asp-area="" asp-controller="Home" asp-action="Index">RuneWave</a>
-            <button onclick="toggleSidebar()" class="md:hidden text-white text-2xl">&times;</button>
+<body class="no-track" data-user="@userName">
+    <partial name="_Icons" />
+    <a class="skip" href="#scroller">Skip to content</a>
+    <div id="load-bar" aria-hidden="true"></div>
+
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="RuneWave home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-name">RuneWave</span></a>
+        <div class="history-btns">
+            <button class="icon-btn" data-action="back" aria-label="Go back" title="Go back"><svg class="ic"><use href="#i-back" /></svg></button>
+            <button class="icon-btn" data-action="forward" aria-label="Go forward" title="Go forward"><svg class="ic"><use href="#i-fwd" /></svg></button>
         </div>
-        <ul class="space-y-4">
-            <li>
-                <a class="text-gray-300 hover:text-white block" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
-            </li>
-            @if (User.Identity.IsAuthenticated)
+        <form class="search" action="/Home/Search" method="get" role="search">
+            <svg class="ic"><use href="#i-search" /></svg>
+            <input id="search" type="search" name="q" placeholder="What do you want to play?" aria-label="Search songs, playlists and stations" autocomplete="off" />
+            <kbd>Ctrl K</kbd>
+        </form>
+        <div class="account">
+            @if (signedIn)
             {
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Songs" asp-action="Index">Your Songs</a>
-                </li>
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Songs" asp-action="RecentlyPlayed">Recently Played</a>
-                </li>
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Songs" asp-action="Favorites">Favorites</a>
-                </li>
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Playlists" asp-action="Index">Your Playlists</a>
-                </li>
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Emissors" asp-action="Index">Online Radio</a>
-                </li>
-                <li>
-                    <form asp-controller="Account" asp-action="Logout" method="post">
-                        <button type="submit" class="text-gray-300 hover:text-white block bg-transparent border-none">Logout</button>
-                    </form>
-                </li>
+                <details class="user-menu">
+                    <summary class="avatar" aria-label="Account" title="@userName">@initial</summary>
+                    <div class="menu">
+                        <span class="menu-label">@userName</span>
+                        <button type="button" data-action="shortcuts">Keyboard shortcuts</button>
+                        <form asp-controller="Account" asp-action="Logout" method="post" data-logout>
+                            <button type="submit">Log out</button>
+                        </form>
+                    </div>
+                </details>
             }
             else
             {
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Account" asp-action="Login">Login</a>
-                </li>
-                <li>
-                    <a class="text-gray-300 hover:text-white block" asp-controller="Account" asp-action="Register">Register</a>
-                </li>
+                <a class="link-btn" href="/Account/Register">Sign up</a>
+                <a class="btn light" href="/Account/Login">Log in</a>
             }
-        </ul>
-    </div>
-    <div class="ml-0 md:ml-60 p-6 bg-gray-900 min-h-screen pb-24">
-        <button onclick="toggleSidebar()" class="md:hidden bg-gray-700 text-white p-2 rounded mb-4">☰</button>
-        <main role="main">
+        </div>
+    </header>
+
+    <aside class="sidebar">
+        <nav class="box" aria-label="Main">
+            <a class="nav-link" data-nav="home" href="/"><svg class="ic"><use href="#i-home" /></svg>Home</a>
+            <a class="nav-link" data-nav="search" href="/Home/Search"><svg class="ic"><use href="#i-search" /></svg>Search</a>
+            <a class="nav-link" data-nav="radio" href="/Emissors"><svg class="ic"><use href="#i-radio" /></svg>Live Radio</a>
+        </nav>
+        <nav class="box library" aria-label="Your Library">
+            <div class="library-head">
+                <a class="nav-link" data-nav="playlists" href="/Playlists"><svg class="ic"><use href="#i-library" /></svg>Your Library</a>
+                @if (signedIn)
+                {
+                    <button class="icon-btn" data-action="new-playlist" aria-label="Create playlist" title="Create playlist"><svg class="ic"><use href="#i-plus" /></svg></button>
+                }
+            </div>
+            @if (signedIn)
+            {
+                <div class="library-items">
+                    <a class="lib-item" data-nav="liked" data-context-id="liked" href="/Songs/Favorites"><span class="cover liked-cover"><svg class="ic"><use href="#i-heart" /></svg></span><span class="lib-text"><b>Liked Songs</b><small>Your favorites</small></span></a>
+                    <a class="lib-item" data-nav="songs" href="/Songs"><span class="cover" style="--h:150"><svg class="ic"><use href="#i-note" /></svg></span><span class="lib-text"><b>Your Songs</b><small>Everything in your collection</small></span></a>
+                    <a class="lib-item" data-nav="recent" data-context-id="recent" href="/Songs/RecentlyPlayed"><span class="cover" style="--h:205"><svg class="ic"><use href="#i-clock" /></svg></span><span class="lib-text"><b>Recently Played</b><small>Your history</small></span></a>
+                    <div id="sidebar-playlists"></div>
+                </div>
+            }
+            else
+            {
+                <div class="library-empty">
+                    <b>Create your first playlist</b>
+                    <p>Log in to organize your songs and favorites.</p>
+                    <a class="btn light small" href="/Account/Login">Log in</a>
+                </div>
+            }
+        </nav>
+    </aside>
+
+    <main class="main" id="scroller" tabindex="-1">
+        <div id="view" data-page="@ViewData["Page"]">
             @RenderBody()
-        </main>
-    </div>
-    <div class="fixed bottom-0 left-0 md:left-60 right-0 bg-gray-800 border-t border-gray-700 z-50">
-        <div class="flex items-center h-24 px-3 md:px-4 max-w-screen-2xl mx-auto gap-2 md:gap-4">
-            <div class="hidden md:flex items-center gap-3 min-w-0" style="width:30%">
-                <div id="player-art" class="player-art">
-                    <div class="player-art-placeholder">♪</div>
-                </div>
-                <div class="min-w-0">
-                    <div id="player-song-title" class="text-white text-sm font-medium truncate leading-tight">No song playing</div>
-                    <div id="player-artist" class="text-gray-400 text-xs truncate leading-tight mt-0.5"></div>
-                </div>
-            </div>
+        </div>
+    </main>
+    @await RenderSectionAsync("Scripts", required: false)
 
-            <div class="flex flex-col items-center flex-1 min-w-0 gap-1">
-                <div class="flex items-center gap-1 md:gap-2">
-                    <button id="shuffle-btn" class="player-btn player-btn-sm" onclick="toggleShuffle()" title="Shuffle">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-                    </button>
-                    <button id="prev-btn" class="player-btn player-btn-sm" onclick="prevSong()" title="Previous">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-                    </button>
-                    <button id="play-pause-btn" class="player-btn-play" onclick="togglePlayPause()" title="Play/Pause">
-                        <span id="play-spinner" class="hidden">
-                            <svg class="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                            </svg>
-                        </span>
-                        <span id="play-icon">▶</span>
-                    </button>
-                    <button id="next-btn" class="player-btn player-btn-sm" onclick="nextSong()" title="Next">
-                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-                    </button>
-                    <div class="loop-btn-wrap">
-                        <button id="loop-btn" class="player-btn player-btn-sm" onclick="toggleLoop()" title="Repeat off">
-                            <svg id="loop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
-                        </button>
-                        <span id="loop-badge" class="loop-badge hidden">1</span>
-                    </div>
-                </div>
+    <aside class="panel" id="panel" aria-label="Queue" hidden>
+        <div class="panel-head">
+            <h2>Queue</h2>
+            <button class="icon-btn" data-action="toggle-queue" aria-label="Close queue"><svg class="ic"><use href="#i-close" /></svg></button>
+        </div>
+        <div id="queue" class="panel-body"></div>
+    </aside>
 
-                <div class="flex items-center gap-2 w-full max-w-lg">
-                    <span id="player-current-time" class="text-gray-400 text-xs tabular-nums w-10 text-right select-none">0:00</span>
-                    <div class="progress-wrap">
-                        <div class="progress-track">
-                            <div id="progress-fill" class="progress-fill"></div>
-                        </div>
-                        <div id="progress-thumb" class="progress-thumb"></div>
-                        <input type="range" id="player-progress" min="0" max="100" value="0" oninput="seekTo(this.value)">
-                    </div>
-                    <span id="player-duration" class="text-gray-400 text-xs tabular-nums w-10 select-none">0:00</span>
-                </div>
-            </div>
-
-            <div class="hidden md:flex items-center justify-end gap-2" style="width:30%">
-                <button id="volume-btn" class="player-btn player-btn-sm" onclick="toggleMute()" title="Mute/Unmute">
-                    <svg id="volume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14"/><path d="M15.54 8.46a5 5 0 010 7.07"/></svg>
-                </button>
-                <div class="progress-wrap" style="max-width:100px">
-                    <div class="progress-track">
-                        <div id="volume-fill" class="progress-fill" style="width:50%"></div>
-                    </div>
-                    <input type="range" id="volume-slider" min="0" max="100" value="50" oninput="setVolume(this.value)">
-                </div>
-                <div class="relative">
-                    <button id="add-to-playlist-btn" class="player-btn player-btn-sm" onclick="showPlayerPlaylistMenu()" title="Add to playlist">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </button>
-                </div>
+    <section class="player" aria-label="Player">
+        <div class="p-track">
+            <button class="p-open" data-action="open-now-playing" aria-label="Open now playing"><span data-np="cover" class="np-cover"></span></button>
+            <div class="p-text"><span data-np="title" class="p-title"></span><span data-np="artist" class="p-artist"></span></div>
+            <button class="icon-btn like" data-action="like-current" data-np="like" aria-label="Save to Liked Songs" hidden><svg class="ic"><use href="#i-heart" /></svg></button>
+        </div>
+        <div class="p-center">
+            <partial name="_PlayerControls" />
+            <div class="p-seek">
+                <span data-np="time">0:00</span>
+                <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Song position" disabled />
+                <span data-np="duration">0:00</span>
             </div>
         </div>
-    </div>
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
+        <div class="p-right">
+            <button class="icon-btn" data-action="add-current" data-np="add" aria-label="Add to playlist" title="Add to playlist" hidden><svg class="ic"><use href="#i-plus" /></svg></button>
+            <button class="icon-btn toggle" data-action="toggle-queue" data-np="queue" aria-label="Queue" title="Queue (Q)" aria-expanded="false"><svg class="ic"><use href="#i-queue" /></svg></button>
+            <button class="icon-btn" data-action="mute" data-np="mute" aria-label="Mute" title="Mute (M)"><svg class="ic"><use href="#i-volume" /></svg></button>
+            <input type="range" class="range volume" data-np="volume" min="0" max="100" value="70" aria-label="Volume" />
+        </div>
+    </section>
+
+    <section class="now" id="now" aria-label="Now playing" hidden>
+        <div class="now-head">
+            <button class="icon-btn" data-action="close-now-playing" aria-label="Close now playing"><svg class="ic"><use href="#i-down" /></svg></button>
+            <span>Now playing</span>
+            <button class="icon-btn" data-action="current-menu" aria-label="More options"><svg class="ic"><use href="#i-more" /></svg></button>
+        </div>
+        <span data-np="cover" class="np-cover big"></span>
+        <div class="now-info">
+            <div class="p-text"><span data-np="title" class="p-title"></span><span data-np="artist" class="p-artist"></span></div>
+            <button class="icon-btn like" data-action="like-current" data-np="like" aria-label="Save to Liked Songs" hidden><svg class="ic"><use href="#i-heart" /></svg></button>
+        </div>
+        <div>
+            <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Song position" disabled />
+            <div class="now-times"><span data-np="time">0:00</span><span data-np="duration">0:00</span></div>
+        </div>
+        <partial name="_PlayerControls" />
+        <button class="link-btn now-queue" data-action="toggle-queue"><svg class="ic"><use href="#i-queue" /></svg>Queue</button>
+    </section>
+
+    <nav class="tabs" aria-label="Main">
+        <a data-nav="home" href="/"><svg class="ic"><use href="#i-home" /></svg>Home</a>
+        <a data-nav="search" href="/Home/Search"><svg class="ic"><use href="#i-search" /></svg>Search</a>
+        <a data-nav="playlists playlist songs liked recent" href="/Playlists"><svg class="ic"><use href="#i-library" /></svg>Library</a>
+        <a data-nav="radio" href="/Emissors"><svg class="ic"><use href="#i-radio" /></svg>Radio</a>
+    </nav>
+
+    <div id="toasts" role="status" aria-live="polite"></div>
+    <div id="ctx-menu" class="menu" role="menu" hidden></div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+        <form>
+            <h2 id="dialog-title"></h2>
+            <div class="dialog-body"></div>
+            <input type="text" maxlength="100" autocomplete="off" />
+            <div class="dialog-actions">
+                <button type="button" class="link-btn" data-cancel>Cancel</button>
+                <button type="submit" class="btn"></button>
+            </div>
+        </form>
+    </dialog>
+
     <script src="~/js/player.js" asp-append-version="true"></script>
-    <script>
-        function toggleSidebar() {
-            const sidebar = document.getElementById('sidebar');
-            sidebar.classList.toggle('hidden');
-        }
-    </script>
-    @await RenderSectionAsync("Scripts", required: false)
+    <script src="~/js/site.js" asp-append-version="true"></script>
 </body>
 </html>

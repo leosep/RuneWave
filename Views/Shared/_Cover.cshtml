@@ -1,0 +1,8 @@
+@model CoverModel
+<div class="cover" style="--h:@Ui.Hue(Model.Seed)">
+    <svg class="ic"><use href="#i-@Model.Icon" /></svg>
+    @if (Ui.HasArt(Model.Url))
+    {
+        <img src="@Model.Url" alt="" loading="lazy" draggable="false" />
+    }
+</div>

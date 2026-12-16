@@ -1,54 +1,21 @@
-@model IEnumerable<SpotifyClone.Models.Song>
-
+@model IEnumerable<Song>
 @{
-    ViewData["Title"] = "Favorite Songs";
+    ViewData["Title"] = "Liked Songs";
+    ViewData["Page"] = "liked";
 }
-
-<div class="container mx-auto">
-    <h2 class="text-3xl font-bold mb-8">Favorite Songs</h2>
-
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        @foreach (var song in Model)
-        {
-            <div class="bg-gray-800 p-6 rounded-lg">
-                @if (string.IsNullOrEmpty(song.AlbumArtUrl) || song.AlbumArtUrl.Contains("via.placeholder.com"))
-                {
-                    <div class="w-32 h-32 mb-4 rounded bg-gray-600 flex items-center justify-center text-gray-400 text-sm">
-                        No Art
-                    </div>
-                }
-                else
-                {
-                    <img src="@song.AlbumArtUrl" alt="Album Art" class="w-32 h-32 mb-4 rounded" />
-                }
-                <h5 class="text-xl font-semibold mb-2">@song.Title</h5>
-                <p class="text-gray-300">@song.Artist</p>
-                <p class="text-gray-400 text-sm">@song.Album</p>
-                <div class="flex space-x-2 mt-4">
-                    <button onclick="playSongExt(@song.Id, '@song.Title', '@song.Artist', '@song.AlbumArtUrl', 'play-btn-@song.Id')" class="bg-green-500 hover:bg-green-400 text-white px-4 py-2 rounded relative song-card" id="play-btn-@song.Id">
-                        <span class="play-spinner-@song.Id hidden absolute inset-0 flex items-center justify-center">
-                            <svg class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                        </span>
-                        <span class="play-icon-@song.Id">Play</span>
-                    </button>
-                    <button onclick="toggleFavorite(@song.Id)" class="bg-red-500 hover:bg-red-400 text-white px-4 py-2 rounded">❤️</button>
-                </div>
-            </div>
-        }
-    </div>
-
-    <p class="mt-8"><a asp-action="Index" class="text-green-500 hover:text-green-400">Back to Songs</a></p>
-</div>
-
-<script>
-    function toggleFavorite(songId) {
-        fetch('/Songs/ToggleFavorite', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ songId: songId })
-        }).then(() => location.reload());
+<div class="page glow" style="--h:265">
+    <partial name="_LibraryChips" />
+    <header class="head">
+        <div class="cover liked-cover"><svg class="ic"><use href="#i-heart" /></svg></div>
+        <div><span class="kind">Playlist</span><h1>Liked Songs</h1><p>@Ui.Count(Model.Count(), "song")</p></div>
+    </header>
+    @if (Model.Any())
+    {
+        <div class="toolbar"><partial name="_PlayBar" model='"liked"' /></div>
+        <partial name="_TrackList" model='new TrackListModel { Songs = Model, Context = "liked" }' />
     }
-</script>
+    else
+    {
+        <div class="empty"><svg class="ic"><use href="#i-heart" /></svg><h2>Songs you like will appear here</h2><p>Save songs by tapping the heart icon.</p><a class="btn light" href="/Songs">Find songs</a></div>
+    }
+</div>

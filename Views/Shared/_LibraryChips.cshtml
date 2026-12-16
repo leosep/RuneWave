@@ -1,0 +1,7 @@
+@{ var page = ViewData["Page"] as string; }
+<nav class="chips library-chips" aria-label="Library">
+    <a class="chip @(page == "playlists" ? "on" : "")" href="/Playlists">Playlists</a>
+    <a class="chip @(page == "songs" ? "on" : "")" href="/Songs">Songs</a>
+    <a class="chip @(page == "liked" ? "on" : "")" href="/Songs/Favorites">Liked</a>
+    <a class="chip @(page == "recent" ? "on" : "")" href="/Songs/RecentlyPlayed">Recent</a>
+</nav>

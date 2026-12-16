@@ -1,0 +1,56 @@
+@model SearchViewModel
+@{
+    ViewData["Title"] = Model.Query.Length > 0 ? $"“{Model.Query}”" : "Search";
+    ViewData["Page"] = "search";
+}
+<div class="page">
+    @if (Model.Query.Length == 0)
+    {
+        <h1>Browse radio by genre</h1>
+        <div class="genres">
+            @foreach (var g in Model.Genres)
+            {
+                <a class="genre" style="--h:@Ui.Hue(g)" href="/Emissors?category=@Uri.EscapeDataString(g)"><b>@g</b><svg class="ic"><use href="#i-radio" /></svg></a>
+            }
+        </div>
+    }
+    else if (Model.IsEmpty)
+    {
+        <div class="empty">
+            <svg class="ic"><use href="#i-search" /></svg>
+            <h2>No results found for “@Model.Query”</h2>
+            <p>Check the spelling, or use fewer or different keywords.</p>
+        </div>
+    }
+    @if (Model.Songs.Count > 0)
+    {
+        <section class="shelf first">
+            <div class="shelf-head"><h2>Songs</h2><a href="/Songs?search=@Uri.EscapeDataString(Model.Query)">Show all</a></div>
+            <partial name="_TrackList" model='new TrackListModel { Songs = Model.Songs, Context = "search:" + Model.Query }' />
+        </section>
+    }
+    @if (Model.Playlists.Count > 0)
+    {
+        <section class="shelf first">
+            <div class="shelf-head"><h2>Playlists</h2></div>
+            <div class="grid">
+                @foreach (var p in Model.Playlists)
+                {
+                    <partial name="_PlaylistCard" model="p" />
+                }
+            </div>
+        </section>
+    }
+    @if (Model.Stations.Count > 0)
+    {
+        <section class="shelf first">
+            <div class="shelf-head"><h2>Radio stations</h2><a href="/Emissors?search=@Uri.EscapeDataString(Model.Query)">Show all</a></div>
+            <div class="grid" data-list data-context="radio">
+                @foreach (var s in Model.Stations)
+                {
+                    <partial name="_StationCard" model="s" />
+                }
+            </div>
+        </section>
+    }
+</div>

@@ -1,0 +1,12 @@
+@model Playlist
+<div class="card" data-playlist-card="@Model.Id" data-name="@Model.Name" data-context-id="playlist:@Model.Id">
+    <div class="card-art">
+        <partial name="_PlaylistCover" model="Model" />
+        @if (Model.PlaylistSongs.Count > 0)
+        {
+            <button class="play-fab" data-action="play-playlist" aria-label="Play @Model.Name"><partial name="_PlayIcons" /></button>
+        }
+    </div>
+    <a class="card-title" href="/Playlists/Details/@Model.Id">@Model.Name</a>
+    <span class="card-sub">Playlist • @Ui.Count(Model.PlaylistSongs.Count, "song")</span>
+</div>

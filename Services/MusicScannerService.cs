@@ -21,14 +21,16 @@ public class MusicScannerService
         _cache = cache;
     }
 
-    public async Task ScanAndImportSongsAsync(string userId)
+    /// <summary>Imports new songs. Returns how many were added, or null if the music folder is not available.</summary>
+    public async Task<int?> ScanAndImportSongsAsync(string userId)
     {
         var musicFolder = _configuration["MusicFolder"];
         if (string.IsNullOrEmpty(musicFolder) || !Directory.Exists(musicFolder))
         {
-            return;
+            return null;
         }
 
+        var added = 0;
         var mp3Files = Directory.GetFiles(musicFolder, "*.mp3", SearchOption.AllDirectories);
 
         foreach (var filePath in mp3Files)
@@ -60,6 +62,7 @@ public class MusicScannerService
                 };
 
                 _context.Songs.Add(song);
+                added++;
             }
             catch
             {
@@ -68,6 +71,7 @@ public class MusicScannerService
         }
 
         await _context.SaveChangesAsync();
+        return added;
     }
 
     private async Task<string> FetchAlbumArtAsync(string artist, string album)

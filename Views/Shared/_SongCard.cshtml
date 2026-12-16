@@ -1,0 +1,9 @@
+@model Song
+<div class="card" data-track data-id="@Model.Id" data-title="@Model.Title" data-artist="@Model.Artist" data-album="@Model.Album" data-art="@Model.AlbumArtUrl">
+    <div class="card-art">
+        <partial name="_Cover" model="new CoverModel(Model.AlbumArtUrl, Model.Album ?? Model.Title)" />
+        <button class="play-fab" data-action="play-track" aria-label="Play @Model.Title"><partial name="_PlayIcons" /></button>
+    </div>
+    <a class="card-title" href="/Songs/Play/@Model.Id">@Model.Title</a>
+    <span class="card-sub">@Model.Artist</span>
+</div>

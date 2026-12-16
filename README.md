@@ -10,6 +10,11 @@ RuneWave is a music streaming web application built with ASP.NET Core, inspired 
 - **Playlists**: Create and manage custom playlists
 - **Favorites**: Mark songs as favorites for quick access
 - **Recently Played**: View recently played songs
+- **Continuous Playback**: Music keeps playing while you browse, and resumes after a reload
+- **Queue**: Play next, add to queue, shuffle and repeat
+- **Search**: Find songs, playlists and radio stations as you type
+- **Live Radio**: Listen to online stations
+- **Keyboard Shortcuts**: Space, Ctrl+arrows, Ctrl+K and more (see the account menu)
 - **Responsive Design**: Works on desktop and mobile devices
 - **Album Art**: Automatic fetching of album artwork from iTunes API
 
@@ -17,7 +22,7 @@ RuneWave is a music streaming web application built with ASP.NET Core, inspired 
 
 - **Backend**: ASP.NET Core 9.0
 - **Database**: SQL Server with Entity Framework Core
-- **Frontend**: Razor Pages, Tailwind CSS, JavaScript
+- **Frontend**: Razor views, plain CSS and JavaScript (no build step)
 - **Audio Processing**: TagLib# for metadata extraction
 - **Authentication**: ASP.NET Core Identity
 
@@ -60,13 +65,13 @@ RuneWave is a music streaming web application built with ASP.NET Core, inspired 
 
 2. **Scan Music**: Click "Scan Music Folder" to import MP3 files from the specified folder.
 
-3. **Browse Songs**: View your music library with search and pagination.
+3. **Browse Songs**: View, filter and sort your music library.
 
-4. **Play Music**: Click the play button on any song to start streaming.
+4. **Play Music**: Double-click a song (or tap it on a phone) to start streaming. Right-click it for more options.
 
-5. **Create Playlists**: Use the Playlists section to organize your music.
+5. **Create Playlists**: Click + in Your Library. Drag songs to reorder them.
 
-6. **Add Favorites**: Click the ❤️ button to add songs to your favorites.
+6. **Add Favorites**: Click the heart to add songs to your favorites.
 
 7. **View Recently Played**: Access the Recently Played section to see your listening history.
 
