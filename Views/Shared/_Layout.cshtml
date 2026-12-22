@@ -12,7 +12,7 @@
     <title>@ViewData["Title"] - RuneWave</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="no-track" data-user="@userName">
+<body class="no-track@(signedIn ? "" : " guest")" data-user="@userName">
     <partial name="_Icons" />
     <a class="skip" href="#scroller">Skip to content</a>
     <div id="load-bar" aria-hidden="true"></div>
@@ -71,14 +71,6 @@
                     <a class="lib-item" data-nav="songs" href="/Songs"><span class="cover" style="--h:150"><svg class="ic"><use href="#i-note" /></svg></span><span class="lib-text"><b>Your Songs</b><small>Everything in your collection</small></span></a>
                     <a class="lib-item" data-nav="recent" data-context-id="recent" href="/Songs/RecentlyPlayed"><span class="cover" style="--h:205"><svg class="ic"><use href="#i-clock" /></svg></span><span class="lib-text"><b>Recently Played</b><small>Your history</small></span></a>
                     <div id="sidebar-playlists"></div>
-                </div>
-            }
-            else
-            {
-                <div class="library-empty">
-                    <b>Create your first playlist</b>
-                    <p>Log in to organize your songs and favorites.</p>
-                    <a class="btn light small" href="/Account/Login">Log in</a>
                 </div>
             }
         </nav>

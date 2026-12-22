@@ -12,7 +12,7 @@ public static class StationCatalog
 
     public static async Task<List<Emissor>> LoadAsync()
     {
-        var filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "data", "emissors.json");
+        var filePath = Path.Combine(Directory.GetCurrentDirectory(), "Data", "emissors.json");
         var json = await System.IO.File.ReadAllTextAsync(filePath);
         return JsonSerializer.Deserialize<List<Emissor>>(json, JsonOptions) ?? new List<Emissor>();
     }

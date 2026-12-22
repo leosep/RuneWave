@@ -2,45 +2,32 @@
 @{
     ViewData["Title"] = "Home";
     ViewData["Page"] = "home";
-    var signedIn = User.Identity?.IsAuthenticated == true;
 }
 <div class="page glow" style="--h:150">
-    @if (!signedIn)
-    {
-        <div class="hero">
-            <h1>Your music, everywhere you go.</h1>
-            <p>Play your own collection, build playlists and tune in to live radio.</p>
-            <a class="btn" href="/Account/Register">Sign up free</a>
-            <a class="btn outline" href="/Account/Login">Log in</a>
-        </div>
-    }
-    else
-    {
-        <h1>@Model.Greeting</h1>
-        <div class="tiles">
-            <a class="tile" href="/Songs/Favorites"><span class="cover liked-cover"><svg class="ic"><use href="#i-heart" /></svg></span><b>Liked Songs</b></a>
-            <a class="tile" href="/Songs"><span class="cover" style="--h:150"><svg class="ic"><use href="#i-note" /></svg></span><b>Your Songs</b></a>
-            @foreach (var p in Model.Playlists.Take(4))
-            {
-                <div class="tile" data-playlist-card="@p.Id" data-name="@p.Name" data-context-id="playlist:@p.Id">
-                    <partial name="_PlaylistCover" model="p" />
-                    <a class="cover-link" href="/Playlists/Details/@p.Id"><b>@p.Name</b></a>
-                    @if (p.PlaylistSongs.Count > 0)
-                    {
-                        <button class="play-fab" data-action="play-playlist" aria-label="Play @p.Name"><partial name="_PlayIcons" /></button>
-                    }
-                </div>
-            }
-        </div>
-        @if (Model.RecentlyAdded.Count == 0)
+    <h1>@Model.Greeting</h1>
+    <div class="tiles">
+        <a class="tile" href="/Songs/Favorites"><span class="cover liked-cover"><svg class="ic"><use href="#i-heart" /></svg></span><b>Liked Songs</b></a>
+        <a class="tile" href="/Songs"><span class="cover" style="--h:150"><svg class="ic"><use href="#i-note" /></svg></span><b>Your Songs</b></a>
+        @foreach (var p in Model.Playlists.Take(4))
         {
-            <div class="empty">
-                <svg class="ic"><use href="#i-note" /></svg>
-                <h2>Let's add some music</h2>
-                <p>Scan your music folder to import your MP3 files.</p>
-                <button class="btn" data-action="scan">Scan music folder</button>
+            <div class="tile" data-playlist-card="@p.Id" data-name="@p.Name" data-context-id="playlist:@p.Id">
+                <partial name="_PlaylistCover" model="p" />
+                <a class="cover-link" href="/Playlists/Details/@p.Id"><b>@p.Name</b></a>
+                @if (p.PlaylistSongs.Count > 0)
+                {
+                    <button class="play-fab" data-action="play-playlist" aria-label="Play @p.Name"><partial name="_PlayIcons" /></button>
+                }
             </div>
         }
+    </div>
+    @if (Model.RecentlyAdded.Count == 0)
+    {
+        <div class="empty">
+            <svg class="ic"><use href="#i-note" /></svg>
+            <h2>Let's add some music</h2>
+            <p>Scan your music folder to import your MP3 files.</p>
+            <button class="btn" data-action="scan">Scan music folder</button>
+        </div>
     }
 
     @if (Model.RecentlyPlayed.Count > 0)

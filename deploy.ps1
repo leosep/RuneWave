@@ -86,6 +86,8 @@ try {
         try {
             Stop-App
             Copy-Tree $staging $app.Path
+            # Older versions kept the station list in the public folder.
+            Remove-Item (Join-Path $app.Path 'wwwroot\data\emissors.json') -Force -ErrorAction SilentlyContinue
             Start-WebAppPool $app.Pool
 
             # Ask the site itself, by the name in its binding, without leaving the server.

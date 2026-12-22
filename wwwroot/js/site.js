@@ -708,8 +708,8 @@
 
     // ---------- Start ----------
     viewChanged();
-    Player.restore();
     if (signedIn) {
+        Player.restore();
         getJson('/Songs/FavoriteIds').then(ids => { ids.forEach(id => liked.add(String(id))); markLiked(); }).catch(showError);
         loadSidebar().catch(showError);
     }

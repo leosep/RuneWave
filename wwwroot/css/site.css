@@ -127,17 +127,11 @@ kbd { font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1; c
 .lib-text b { font-weight: 500; font-size: 15px; }
 .lib-text small { color: var(--muted); font-size: 13px; }
 .lib-item.sounding b { color: var(--accent); }
-.library-empty { background: #1f1f1f; border-radius: var(--radius); padding: 18px; margin: 8px; }
-.library-empty p { margin: 6px 0 16px; color: var(--muted); }
 
 /* Main view */
 .main { grid-area: main; background: var(--surface); border-radius: var(--radius); overflow-y: auto; overflow-x: hidden; container: main / inline-size; }
 .page { padding: 24px; min-height: 100%; }
 .glow { background: linear-gradient(hsl(var(--h) 45% 24%), transparent 330px); }
-.hero { padding: 40px 0 32px; max-width: 620px; }
-.hero h1 { font-size: clamp(34px, 7cqw, 60px); }
-.hero p { color: #ddd; font-size: 17px; margin: 16px 0 28px; }
-.hero .btn { margin: 0 8px 8px 0; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 20px; }
 .tile { position: relative; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .09); border-radius: 4px; overflow: hidden; height: 56px; padding-right: 8px; }
 .tile:hover { background: rgba(255, 255, 255, .18); }
@@ -413,3 +407,9 @@ dialog input:focus, .auth-card input:not([type=checkbox]):focus { border-color: 
 @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Signed out: only the log in and sign up pages exist, so there is nothing to browse or play */
+.guest { grid-template: "top" 64px "main" minmax(0, 1fr) / minmax(0, 1fr); padding-bottom: 8px; }
+.guest .topbar { grid-template-columns: 1fr auto; }
+.guest .account { grid-column: 2; }
+.guest .sidebar, .guest .search, .guest .history-btns, .guest .player, .guest .tabs { display: none; }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using RuneWave.Models;
@@ -5,6 +6,7 @@ using System.Threading.Tasks;
 
 namespace RuneWave.Controllers;
 
+[AllowAnonymous]
 public class AccountController : Controller
 {
     private readonly UserManager<IdentityUser> _userManager;
@@ -47,12 +49,12 @@ public class AccountController : Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> Login(string email, string password, bool rememberMe)
+    public async Task<IActionResult> Login(string email, string password, bool rememberMe, string? returnUrl = null)
     {
         var result = await _signInManager.PasswordSignInAsync(email, password, rememberMe, lockoutOnFailure: false);
         if (result.Succeeded)
         {
-            return RedirectToAction("Index", "Home");
+            return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction("Index", "Home");
         }
         ModelState.AddModelError(string.Empty, "Incorrect email or password.");
         ViewBag.Email = email;

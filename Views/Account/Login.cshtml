@@ -3,7 +3,7 @@
     ViewData["Page"] = "account";
 }
 <div class="page auth">
-    <form class="auth-card" asp-action="Login" method="post">
+    <form class="auth-card" asp-action="Login" asp-route-returnUrl="@Context.Request.Query["ReturnUrl"]" method="post">
         <h1>Log in to RuneWave</h1>
         <div asp-validation-summary="All" class="form-error" role="alert"></div>
         <label>Email<input type="email" name="email" value="@ViewBag.Email" autocomplete="email" required /></label>
