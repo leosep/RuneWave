@@ -66,10 +66,16 @@ public class EmissorsController : Controller
             request.Headers.Add("Accept", "*/*");
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             response.EnsureSuccessStatusCode();
 
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
+            // A station must not be able to serve a web page from this site's address.
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+            if (!contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) &&
+                !contentType.Equals("application/ogg", StringComparison.OrdinalIgnoreCase))
+            {
+                contentType = "audio/mpeg";
+            }
             HttpContext.Response.StatusCode = 200;
             HttpContext.Response.ContentType = contentType;
             HttpContext.Response.Headers["Cache-Control"] = "no-store";
@@ -77,8 +83,9 @@ public class EmissorsController : Controller
             var buffering = HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>();
             buffering?.DisableBuffering();
 
-            using var remoteStream = await response.Content.ReadAsStreamAsync();
-            await remoteStream.CopyToAsync(HttpContext.Response.Body);
+            // Without the token, the download would go on forever after the listener leaves.
+            using var remoteStream = await response.Content.ReadAsStreamAsync(HttpContext.RequestAborted);
+            await remoteStream.CopyToAsync(HttpContext.Response.Body, HttpContext.RequestAborted);
         }
         catch (OperationCanceledException)
         {

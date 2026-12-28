@@ -64,6 +64,8 @@ public class HomeController : Controller
                 model.Songs = await _context.SongsMatching(userId, model.Query).AsNoTracking()
                     .OrderByDescending(s => s.Title.ToLower().StartsWith(text)).ThenBy(s => s.Title)
                     .Take(20).ToListAsync();
+                model.Videos = await _context.VideosMatching(userId, model.Query).AsNoTracking()
+                    .OrderBy(v => v.Title).ThenBy(v => v.Id).Take(12).ToListAsync();
                 model.Playlists = await _context.PlaylistsWithSongs(userId)
                     .Where(p => p.Name.ToLower().Contains(text))
                     .OrderBy(p => p.Name).ThenBy(p => p.Id).Take(12).ToListAsync();

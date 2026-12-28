@@ -16,4 +16,5 @@ public class ApplicationDbContext : IdentityDbContext
     public DbSet<PlaylistSong> PlaylistSongs { get; set; }
     public DbSet<PlayedHistory> PlayedHistories { get; set; }
     public DbSet<Favorite> Favorites { get; set; }
+    public DbSet<Video> Videos { get; set; }
 }

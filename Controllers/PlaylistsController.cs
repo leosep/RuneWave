@@ -11,6 +11,8 @@ namespace SpotifyClone.Controllers;
 [Authorize]
 public class PlaylistsController : Controller
 {
+    private const int MaxNameLength = 100;
+
     private readonly ApplicationDbContext _context;
 
     public PlaylistsController(ApplicationDbContext context)
@@ -41,6 +43,10 @@ public class PlaylistsController : Controller
         if (name.Length == 0)
         {
             return BadRequest("Playlist name is required");
+        }
+        if (name.Length > MaxNameLength)
+        {
+            return BadRequest("Playlist name is too long");
         }
         var playlist = new Playlist
         {
@@ -185,6 +191,10 @@ public class PlaylistsController : Controller
         {
             return Json(new { success = false, message = "Playlist name is required" });
         }
+        if (name.Trim().Length > MaxNameLength)
+        {
+            return Json(new { success = false, message = "Playlist name is too long" });
+        }
 
         playlist.Name = name.Trim();
         await _context.SaveChangesAsync();
@@ -194,6 +204,10 @@ public class PlaylistsController : Controller
     [HttpPost]
     public async Task<IActionResult> UpdateOrder([FromBody] UpdateOrderRequest request)
     {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest();
+        }
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var entries = await _context.PlaylistSongs
             .Where(ps => ps.PlaylistId == request.PlaylistId && ps.Playlist.UserId == userId)
@@ -250,6 +264,10 @@ public class PlaylistsController : Controller
     [HttpPost]
     public async Task<IActionResult> RemoveSong([FromBody] RemoveSongRequest request)
     {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest();
+        }
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var playlist = await _context.Playlists.FindAsync(request.PlaylistId);
 

@@ -16,8 +16,9 @@ public class SearchViewModel
     public List<Song> Songs { get; set; } = new();
     public List<Playlist> Playlists { get; set; } = new();
     public List<Emissor> Stations { get; set; } = new();
+    public List<Video> Videos { get; set; } = new();
     public List<string> Genres { get; set; } = new();
-    public bool IsEmpty => Songs.Count == 0 && Playlists.Count == 0 && Stations.Count == 0;
+    public bool IsEmpty => Songs.Count == 0 && Playlists.Count == 0 && Stations.Count == 0 && Videos.Count == 0;
 }
 
 /// <summary>A list of songs. <see cref="Context"/> identifies it so the player knows what is playing.</summary>
@@ -43,6 +44,12 @@ public static class Ui
         var hue = 7;
         foreach (var c in text ?? "") hue = (hue * 31 + c) % 360;
         return hue;
+    }
+
+    public static string Duration(int seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : t.ToString("m\\:ss");
     }
 
     public static string Count(int n, string noun) => $"{n:N0} {noun}{(n == 1 ? "" : "s")}";

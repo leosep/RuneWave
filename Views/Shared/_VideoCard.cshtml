@@ -1,0 +1,11 @@
+@model Video
+<div class="card video-card" data-video>
+    <div class="card-art">
+        <partial name="_Cover" model='new CoverModel(null, Model.Title, "video")' />
+        @if (Model.DurationSeconds is int seconds)
+        {
+            <span class="video-length">@Ui.Duration(seconds)</span>
+        }
+    </div>
+    <a class="card-title" href="/Videos/Play/@Model.Id" title="@Model.Title">@Model.Title</a>
+</div>

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using RuneWave.Models;
 using System.Threading.Tasks;
 
@@ -12,8 +13,12 @@ public class AccountController : Controller
     private readonly UserManager<IdentityUser> _userManager;
     private readonly SignInManager<IdentityUser> _signInManager;
 
-    public AccountController(UserManager<IdentityUser> userManager, SignInManager<IdentityUser> signInManager)
+    /// <summary>Setting "AllowRegistration": false closes sign-ups.</summary>
+    private readonly bool _allowRegistration;
+
+    public AccountController(UserManager<IdentityUser> userManager, SignInManager<IdentityUser> signInManager, IConfiguration configuration)
     {
+        _allowRegistration = configuration.GetValue("AllowRegistration", true);
         _userManager = userManager;
         _signInManager = signInManager;
     }
@@ -21,12 +26,22 @@ public class AccountController : Controller
     [HttpGet]
     public IActionResult Register()
     {
-        return View();
+        return _allowRegistration ? View() : NotFound();
     }
 
     [HttpPost]
+    [EnableRateLimiting("account")]
     public async Task<IActionResult> Register(string email, string password)
     {
+        if (!_allowRegistration)
+        {
+            return NotFound();
+        }
+        ViewBag.Email = email;
+        if (!ModelState.IsValid)
+        {
+            return View();
+        }
         var user = new IdentityUser { UserName = email, Email = email };
         var result = await _userManager.CreateAsync(user, password);
         if (result.Succeeded)
@@ -38,7 +53,6 @@ public class AccountController : Controller
         {
             ModelState.AddModelError(string.Empty, error.Description);
         }
-        ViewBag.Email = email;
         return View();
     }
 
@@ -49,15 +63,21 @@ public class AccountController : Controller
     }
 
     [HttpPost]
+    [EnableRateLimiting("account")]
     public async Task<IActionResult> Login(string email, string password, bool rememberMe, string? returnUrl = null)
     {
-        var result = await _signInManager.PasswordSignInAsync(email, password, rememberMe, lockoutOnFailure: false);
+        ViewBag.Email = email;
+        if (!ModelState.IsValid)
+        {
+            return View();
+        }
+        var result = await _signInManager.PasswordSignInAsync(email, password, rememberMe, lockoutOnFailure: true);
         if (result.Succeeded)
         {
             return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction("Index", "Home");
         }
-        ModelState.AddModelError(string.Empty, "Incorrect email or password.");
-        ViewBag.Email = email;
+        // The same text whether or not the account exists or is locked, so it reveals neither.
+        ModelState.AddModelError(string.Empty, "Incorrect email or password. After several failed attempts, wait 5 minutes.");
         return View();
     }
 

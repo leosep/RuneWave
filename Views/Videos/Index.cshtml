@@ -1,0 +1,44 @@
+@model IEnumerable<Video>
+@{
+    ViewData["Title"] = "Your Videos";
+    ViewData["Page"] = "videos";
+    string search = ViewBag.Search ?? "";
+    string sort = ViewBag.Sort ?? "title";
+    int total = ViewBag.Total;
+    var query = $"search={Uri.EscapeDataString(search)}&sort={Uri.EscapeDataString(sort)}";
+}
+<div class="page">
+    <h1>Your Videos</h1>
+    <p class="muted">@(Ui.Count(total, "video") + (search.Length > 0 ? $" matching “{search}”" : ""))</p>
+    <div class="toolbar video-toolbar">
+        <button class="btn outline small" data-action="scan-videos">Scan video folder</button>
+        <form class="filters" action="/Videos" method="get" data-live>
+            <label class="field"><svg class="ic"><use href="#i-search" /></svg><input type="search" name="search" value="@search" placeholder="Filter your videos" aria-label="Filter your videos" autocomplete="off" /></label>
+            <select name="sort" aria-label="Sort by">
+                <option value="title" selected="@(sort != "recent")">Title</option>
+                <option value="recent" selected="@(sort == "recent")">Recently added</option>
+            </select>
+        </form>
+    </div>
+    @if (Model.Any())
+    {
+        <div class="grid video-grid" data-list>
+            @foreach (var v in Model)
+            {
+                <partial name="_VideoCard" model="v" />
+            }
+        </div>
+        @if (ViewBag.HasMore)
+        {
+            <a class="load-more" data-more href="/Videos?@query&page=@(ViewBag.CurrentPage + 1)">Load more</a>
+        }
+    }
+    else if (search.Length > 0)
+    {
+        <div class="empty"><svg class="ic"><use href="#i-search" /></svg><h2>No videos match “@search”</h2><p>Try another title.</p></div>
+    }
+    else
+    {
+        <div class="empty"><svg class="ic"><use href="#i-video" /></svg><h2>You have no videos yet</h2><p>Scan your video folder to import MP4, WebM, MOV and other files.</p></div>
+    }
+</div>

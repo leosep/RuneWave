@@ -21,8 +21,23 @@ public class MusicScannerService
         _cache = cache;
     }
 
-    /// <summary>Imports new songs. Returns how many were added, or null if the music folder is not available.</summary>
+    private static readonly SemaphoreSlim ScanLock = new(1, 1);
+
+    /// <summary>Imports new songs, one scan at a time so that none is added twice. Returns how many were added, or null if the music folder is not available.</summary>
     public async Task<int?> ScanAndImportSongsAsync(string userId)
+    {
+        await ScanLock.WaitAsync();
+        try
+        {
+            return await ImportAsync(userId);
+        }
+        finally
+        {
+            ScanLock.Release();
+        }
+    }
+
+    private async Task<int?> ImportAsync(string userId)
     {
         var musicFolder = _configuration["MusicFolder"];
         if (string.IsNullOrEmpty(musicFolder) || !Directory.Exists(musicFolder))
@@ -84,7 +99,7 @@ public class MusicScannerService
 
         try
         {
-            var query = $"{artist} {album}".Replace(" ", "+");
+            var query = Uri.EscapeDataString($"{artist} {album}");
             var url = $"https://itunes.apple.com/search?term={query}&entity=album&limit=1";
 
             var response = await _httpClient.GetStringAsync(url);

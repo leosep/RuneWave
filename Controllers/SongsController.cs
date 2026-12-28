@@ -29,7 +29,7 @@ public class SongsController : Controller
 
     public async Task<IActionResult> Index(string search = "", string sort = "title", int page = 1)
     {
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 100_000);
         var query = _context.SongsMatching(UserId, search).AsNoTracking();
         var totalSongs = await query.CountAsync();
         var songs = await Sorted(query, sort)
@@ -195,6 +195,7 @@ public class SongsController : Controller
             return NotFound();
         }
 
+        Response.Headers.CacheControl = "private";
         var stream = System.IO.File.OpenRead(song.FilePath);
         return File(stream, "audio/mpeg", enableRangeProcessing: true);
     }

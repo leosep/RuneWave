@@ -1,0 +1,10 @@
+@model Video
+@{
+    ViewData["Title"] = Model.Title;
+    ViewData["Page"] = "video";
+}
+<div class="page">
+    <video class="video-player" src="/Videos/Stream/@Model.Id" controls autoplay playsinline preload="metadata" aria-label="@Model.Title"></video>
+    <h1 class="video-title">@Model.Title</h1>
+    <p class="muted">Added @Model.AddedAt.ToString("MMM d, yyyy")</p>
+</div>

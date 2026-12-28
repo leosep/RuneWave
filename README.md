@@ -1,12 +1,13 @@
 # RuneWave
 
-RuneWave is a music streaming web application built with ASP.NET Core, inspired by Spotify. It allows users to upload, organize, and stream their music collection with features like playlists, favorites, and recently played tracks.
+RuneWave is a music and video streaming web application built with ASP.NET Core, inspired by Spotify. It allows users to upload, organize, and stream their music collection with features like playlists, favorites, and recently played tracks.
 
 ## Features
 
 - **User Authentication**: Secure login and registration system
 - **Music Upload**: Scan and import MP3 files from a specified folder
 - **Music Playback**: Stream audio files with a responsive player
+- **Video Streaming**: Import videos from a folder (MP4, M4V, MOV, WebM, OGV, MKV) and watch them, jumping to any point
 - **Playlists**: Create and manage custom playlists
 - **Favorites**: Mark songs as favorites for quick access
 - **Recently Played**: View recently played songs
@@ -52,12 +53,30 @@ RuneWave is a music streaming web application built with ASP.NET Core, inspired 
    "MusicFolder": "C:\\Path\\To\\Your\\Music\\Folder"
    ```
 
-4. Run the application:
+4. Set the video folder path in `appsettings.json`:
+   ```json
+   "VideoFolder": "C:\\Path\\To\\Your\\Video\\Folder"
+   ```
+   Videos are sent as they are, without conversion. MP4 with H.264 video and AAC audio plays in every browser; MKV and HEVC depend on the browser.
+
+5. Create or update the database. Run this again after installing a new version:
+   ```bash
+   dotnet tool install --global dotnet-ef
+   dotnet ef database update
+   ```
+
+6. Run the application:
    ```bash
    dotnet run
    ```
 
-5. Navigate to `https://localhost:7227` in your browser.
+7. Navigate to `https://localhost:7227` in your browser.
+
+### Security settings
+
+- Set `"AllowRegistration": false` in `appsettings.json` once everyone has an account, if the site can be reached from the internet. Otherwise anyone can sign up.
+- Use a SQL Server login that only has access to this database, not `sa`.
+- Do not commit real passwords. Use the `ConnectionStrings__DefaultConnection` environment variable instead.
 
 ## Usage
 
@@ -74,6 +93,8 @@ RuneWave is a music streaming web application built with ASP.NET Core, inspired 
 6. **Add Favorites**: Click the heart to add songs to your favorites.
 
 7. **View Recently Played**: Access the Recently Played section to see your listening history.
+
+8. **Watch Videos**: Open Videos and click "Scan video folder", then choose a video. Playing a video pauses the music.
 
 ## Project Structure
 

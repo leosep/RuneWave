@@ -19,6 +19,15 @@ public static class LibraryQueries
             (s.Album != null && s.Album.ToLower().Contains(text)));
     }
 
+    public static IQueryable<Video> VideosMatching(this ApplicationDbContext db, string userId, string? search)
+    {
+        var query = db.Videos.Where(v => v.UserId == userId);
+        if (string.IsNullOrWhiteSpace(search)) return query;
+
+        var text = search.Trim().ToLower();
+        return query.Where(v => v.Title.ToLower().Contains(text));
+    }
+
     /// <summary>Distinct songs, most recently played first.</summary>
     public static IQueryable<Song> RecentlyPlayed(this ApplicationDbContext db, string userId, int count)
     {

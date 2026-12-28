@@ -1,3 +1,4 @@
+@inject IConfiguration Configuration
 @{
     ViewData["Title"] = "Log in";
     ViewData["Page"] = "account";
@@ -10,6 +11,9 @@
         <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
         <label class="check"><input type="checkbox" name="rememberMe" value="true" /> Remember me</label>
         <button type="submit" class="btn">Log in</button>
-        <p>Don't have an account? <a asp-action="Register">Sign up</a></p>
+        @if (Configuration.GetValue("AllowRegistration", true))
+        {
+            <p>Don't have an account? <a asp-action="Register">Sign up</a></p>
+        }
     </form>
 </div>

@@ -29,6 +29,18 @@
             <partial name="_TrackList" model='new TrackListModel { Songs = Model.Songs, Context = "search:" + Model.Query }' />
         </section>
     }
+    @if (Model.Videos.Count > 0)
+    {
+        <section class="shelf first">
+            <div class="shelf-head"><h2>Videos</h2><a href="/Videos?search=@Uri.EscapeDataString(Model.Query)">Show all</a></div>
+            <div class="grid video-grid">
+                @foreach (var v in Model.Videos)
+                {
+                    <partial name="_VideoCard" model="v" />
+                }
+            </div>
+        </section>
+    }
     @if (Model.Playlists.Count > 0)
     {
         <section class="shelf first">

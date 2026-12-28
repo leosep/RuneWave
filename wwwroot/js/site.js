@@ -5,6 +5,7 @@
     const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
     const view = $('#view');
     const scroller = $('#scroller');
+    const csrfToken = $('meta[name=csrf-token]').content;
     const signedIn = document.body.dataset.user !== '';
     const liked = new Set();
     let pageTitle = document.title;
@@ -46,7 +47,9 @@
     // ---------- Server ----------
     const GENERIC_ERROR = 'Something went wrong. Please try again.';
     async function request(url, options = {}) {
-        const res = await fetch(url, { ...options, headers: { 'X-Requested-With': 'XMLHttpRequest', ...options.headers } });
+        const headers = { 'X-Requested-With': 'XMLHttpRequest', ...options.headers };
+        if (options.method === 'POST') headers.RequestVerificationToken = csrfToken;
+        const res = await fetch(url, { ...options, headers });
         if (res.status === 401) { location.href = '/Account/Login'; throw new Error('Please log in again.'); }
         if (!res.ok) throw new Error(GENERIC_ERROR);
         return res;
@@ -102,10 +105,26 @@
     function showShortcuts() {
         const dl = el('dl');
         [['Space', 'Play / pause'], ['Ctrl → / ←', 'Next / previous'], ['→ / ←', 'Skip 5 seconds'], ['Ctrl ↑ / ↓', 'Volume'],
-         ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Like current song'], ['Q', 'Queue'], ['Ctrl K', 'Search']]
+         ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Like current song'], ['Q', 'Queue'], ['F', 'Full screen video'], ['Ctrl K', 'Search']]
             .forEach(([k, what]) => { const dt = el('dt'); dt.append(el('kbd', '', k)); dl.append(dt, el('dd', '', what)); });
         ask({ title: 'Keyboard shortcuts', body: dl, ok: 'Got it', cancel: false });
     }
+
+    // ---------- Video ----------
+    // The video page uses the browser's own controls. Only one thing sounds at a time: video or music.
+    const video = () => $('video', view);
+    const toggleVideo = v => v.paused ? v.play().catch(() => {}) : v.pause();
+    function stopVideo() {
+        const v = video();
+        if (!v) return;
+        v.pause();
+        v.removeAttribute('src');                                      // ends the download
+        v.load();
+    }
+    view.addEventListener('play', () => { if (Player.playing) Player.toggle(); }, true);
+    view.addEventListener('error', e => {
+        if (e.target.matches('video')) toast("This video can't be played. The file may have been moved, or your browser doesn't support its format.");
+    }, true);
 
     // ---------- Navigation ----------
     let navigation = null;
@@ -135,6 +154,7 @@
             const top = keepScroll ? scroller.scrollTop : mode === 'pop' ? scrolls.get(entry) || 0 : 0;
             const active = view.contains(document.activeElement) ? document.activeElement : null;
 
+            stopVideo();
             view.innerHTML = fresh.innerHTML;
             view.dataset.page = fresh.dataset.page || '';
             pageTitle = doc.title;
@@ -153,7 +173,8 @@
             if (navigation === mine) { navigation = null; document.body.classList.remove('navigating'); }
         }
     }
-    const refresh = () => navigate(location.href, { mode: 'replace', keepScroll: true });
+    // A page with a video is left alone, or the video would start again.
+    const refresh = () => video() ? undefined : navigate(location.href, { mode: 'replace', keepScroll: true });
 
     window.addEventListener('popstate', e => {
         scrolls.set(entry, scroller.scrollTop);
@@ -168,7 +189,7 @@
         try {
             const doc = parse(await (await request(target.href)).text());
             if (!target.isConnected) return;
-            $('[data-list]', view).append(...$$('[data-track]', doc));
+            $('[data-list]', view).append(...$$('[data-track], [data-video]', doc));
             const more = $('[data-more]', doc);
             if (more) { target.replaceWith(more); moreObserver.observe(more); } else target.remove();
             markCurrent();
@@ -536,8 +557,8 @@
 
     if ('mediaSession' in navigator) {
         const on = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not supported */ } };
-        on('play', () => { if (!Player.playing) Player.toggle(); });
-        on('pause', () => { if (Player.playing) Player.toggle(); });
+        on('play', () => { if (video()) video().play().catch(() => {}); else if (!Player.playing) Player.toggle(); });
+        on('pause', () => { if (Player.playing) Player.toggle(); else video()?.pause(); });
         on('nexttrack', () => Player.next());
         on('previoustrack', () => Player.prev());
         on('seekto', d => Player.seek(d.seekTime));
@@ -545,7 +566,7 @@
 
     Player.on(type => {
         if (type === 'time') drawTime();
-        else if (type === 'change') drawPlayer();
+        else if (type === 'change') { if (Player.playing) video()?.pause(); drawPlayer(); }
         else if (type === 'played') request('/Songs/TrackPlay', { method: 'POST', body: new URLSearchParams({ songId: Player.current.id }) }).catch(() => {});
         else if (type === 'radio-error') toast("This station isn't responding. It may be offline.");
         else if (type === 'song-error') toast("This song can't be played. The file may have been moved.");
@@ -596,6 +617,17 @@
                 const { success, added } = await (await request('/Songs/Scan', { method: 'POST' })).json();
                 toast(!success ? "The music folder wasn't found. Check MusicFolder in appsettings.json."
                     : added ? `${added} new song${added === 1 ? '' : 's'} added` : 'Your library is up to date');
+                if (added) await refresh();
+            } finally { b.disabled = false; b.textContent = label; }
+        },
+        'scan-videos': async b => {
+            const label = b.textContent;
+            b.disabled = true;
+            b.textContent = 'Scanning…';
+            try {
+                const { success, added } = await (await request('/Videos/Scan', { method: 'POST' })).json();
+                toast(!success ? "The video folder wasn't found. Check VideoFolder in appsettings.json."
+                    : added ? `${added} new video${added === 1 ? '' : 's'} added` : 'Your videos are up to date');
                 if (added) await refresh();
             } finally { b.disabled = false; b.textContent = label; }
         },
@@ -661,6 +693,16 @@
         if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').select(); return; }
         if (e.key === 'Escape') { closeNowPlaying(); return; }
         if (e.altKey || e.target.closest('input, select, textarea')) return;
+        const v = video();
+        if (v && !mod && !Player.playing) {                            // on a video page the keys control the video
+            if (e.target === v && e.key !== 'f') return;               // its own controls already handle them
+            const keys = {
+                ' ': () => toggleVideo(v), m: () => { v.muted = !v.muted; },
+                f: () => document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.(),
+                ArrowRight: () => { v.currentTime += 5; }, ArrowLeft: () => { v.currentTime -= 5; }
+            }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+            if (keys && !(e.key === ' ' && e.target.closest('button, a, summary'))) { e.preventDefault(); if (!e.repeat || e.key !== ' ') keys(); return; }
+        }
         if (e.code === 'Space') {
             if (e.target.closest('button, a, summary')) return;
             e.preventDefault();
