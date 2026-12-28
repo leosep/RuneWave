@@ -21,5 +21,12 @@ public class Video
     /// <summary>Null when the file does not say how long it is.</summary>
     public int? DurationSeconds { get; set; }
 
+    /// <summary>Where the owner stopped watching; 0 when not started or finished.</summary>
+    public int PositionSeconds { get; set; }
+
+    public bool Watched { get; set; }
+
+    public DateTime? LastWatchedAt { get; set; }
+
     public DateTime AddedAt { get; set; } = DateTime.UtcNow;
 }

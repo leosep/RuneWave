@@ -20,14 +20,23 @@ public class VideoScannerService
         [".mkv"] = "video/x-matroska"
     };
 
+    /// <summary>Formats that no browser plays: they are imported only when FFmpeg is there to convert them.</summary>
+    private static readonly HashSet<string> ConvertibleOnly = new(StringComparer.OrdinalIgnoreCase)
+        { ".avi", ".wmv", ".mpg", ".mpeg", ".ts", ".m2ts", ".flv", ".3gp" };
+
+    public static bool IsVideo(string path) =>
+        ContentTypes.ContainsKey(Path.GetExtension(path)) || ConvertibleOnly.Contains(Path.GetExtension(path));
+
     private static readonly SemaphoreSlim ScanLock = new(1, 1);
 
     private readonly ApplicationDbContext _context;
     private readonly IConfiguration _configuration;
+    private readonly Ffmpeg _ffmpeg;
 
-    public VideoScannerService(ApplicationDbContext context, IConfiguration configuration)
+    public VideoScannerService(ApplicationDbContext context, IConfiguration configuration, Ffmpeg ffmpeg)
     {
         _context = context;
+        _ffmpeg = ffmpeg;
         _configuration = configuration;
     }
 
@@ -51,7 +60,7 @@ public class VideoScannerService
             var added = 0;
             foreach (var path in Directory.EnumerateFiles(folder, "*", options))
             {
-                if (!ContentTypes.ContainsKey(Path.GetExtension(path)) || known.Contains(path)) continue;
+                if (known.Contains(path) || !(_ffmpeg.Available ? IsVideo(path) : ContentTypes.ContainsKey(Path.GetExtension(path)))) continue;
 
                 // The file name is used because titles inside video files are often missing or wrong.
                 _context.Videos.Add(new Video
@@ -59,7 +68,7 @@ public class VideoScannerService
                     Title = Path.GetFileNameWithoutExtension(path),
                     FilePath = path,
                     UserId = userId,
-                    DurationSeconds = ReadDuration(path)
+                    DurationSeconds = ReadDuration(path) ?? (await _ffmpeg.ProbeAsync(path) is { Duration: >= 1 } info ? (int)info.Duration : null)
                 });
                 added++;
             }

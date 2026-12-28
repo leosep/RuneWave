@@ -11,7 +11,10 @@
     let pageTitle = document.title;
 
     const icon = name => `<svg class="ic"><use href="#i-${name}"/></svg>`;
-    const formatTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const formatTime = s => {
+        const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = n => String(n).padStart(2, '0');
+        return `${h ? `${h}:${two(m)}` : m}:${two(Math.floor(s % 60))}`;
+    };
     const debounce = (fn, ms) => { let id; return (...a) => { clearTimeout(id); id = setTimeout(() => fn(...a), ms); }; };
 
     // Stable colour per name. Must match Ui.Hue() in Models/ViewModels.cs.
@@ -117,14 +120,142 @@
     function stopVideo() {
         const v = video();
         if (!v) return;
+        saveVideo(v);
+        clearTimeout(convertTimer);
         v.pause();
         v.removeAttribute('src');                                      // ends the download
         v.load();
     }
     view.addEventListener('play', () => { if (Player.playing) Player.toggle(); }, true);
-    view.addEventListener('error', e => {
-        if (e.target.matches('video')) toast("This video can't be played. The file may have been moved, or your browser doesn't support its format.");
+    view.addEventListener('error', e => { if (e.target.matches('video')) videoFailed(e.target); }, true);
+    view.addEventListener('loadedmetadata', e => {
+        const v = e.target;
+        if (!v.matches('video')) return;
+        const at = v.resumeAt;
+        v.resumeAt = 0;
+        if (at > 0 && at < v.duration - 5) {
+            v.currentTime = at;
+            if (!v.greeted) toast(`Resumed at ${formatTime(at)}`, { label: 'Start over', run: () => { v.currentTime = 0; } });
+        }
+        v.greeted = true;
+        v.ready = true;                                                // from here on the position is worth saving
     }, true);
+    view.addEventListener('timeupdate', e => { if (Math.abs(e.target.currentTime - (e.target.savedAt ?? 0)) >= 10) saveVideo(e.target); }, true);
+    view.addEventListener('pause', e => { if (!e.target.ended) saveVideo(e.target); }, true);
+    view.addEventListener('ended', e => saveVideo(e.target), true);
+    window.addEventListener('pagehide', () => { if (video()) saveVideo(video()); });
+
+    const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* not essential */ } };
+
+    /** Keeps the place in the server, so that it can be resumed on another device. The credits count as the end. */
+    function saveVideo(v) {
+        if (!v.ready || !v.duration || v.savedAt === v.currentTime) return;
+        const finished = v.ended || v.currentTime > v.duration * .95;
+        if (v.finished && finished) return;
+        if (!v.savedAt && v.currentTime < 5) return;                   // opened and left
+        v.savedAt = v.currentTime;
+        v.finished = finished;
+        request('/Videos/Progress', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: v.dataset.videoId, position: Math.floor(v.currentTime), finished }) }).catch(() => {});
+    }
+
+    // Some files need a copy made by the server: for another audio track, or for sound or picture the browser can't play.
+    let convertTimer = null;
+    const wanted = v => ({ id: v.dataset.videoId, audio: $('#video-audio')?.value || 0, picture: v.convertPicture });
+
+    function setupVideo() {
+        const v = video();
+        if (!v || v.dataset.setup) return;
+        v.dataset.setup = '1';
+        v.resumeAt = +v.dataset.position;
+        const support = v.dataset.picture;
+        v.convertPicture = support === 'no' || (support !== 'yes' && !v.canPlayType(support));
+        const audio = $('#video-audio');
+        const saved = localStorage.getItem('rw_audio_' + v.dataset.videoId);
+        if (audio && saved && audio.options[saved]) audio.value = saved;
+
+        const subtitles = $('#video-subtitles');
+        if (subtitles) {
+            const language = localStorage.getItem('rw_subtitles');
+            const i = language ? [...v.textTracks].findIndex(t => t.language === language) : -1;
+            if (i >= 0) showSubtitles(v, i);
+            v.textTracks.addEventListener('change', () => {            // also from the video's own menu
+                const on = [...v.textTracks].findIndex(t => t.mode === 'showing');
+                subtitles.value = on;
+                remember('rw_subtitles', on >= 0 ? v.textTracks[on].language : '');
+            });
+        }
+        chooseSource(v);
+    }
+    function showSubtitles(v, index) {
+        [...v.textTracks].forEach((t, i) => { t.mode = i === index ? 'showing' : 'disabled'; });
+        $('#video-subtitles').value = index;
+        const track = $$('track', v)[index];
+        if (track && track.readyState < 2) {
+            const wait = setTimeout(() => toast('Reading the subtitles. With a long movie this can take a minute.'), 1500);
+            track.addEventListener('load', () => clearTimeout(wait), { once: true });
+            track.addEventListener('error', () => { clearTimeout(wait); toast("These subtitles can't be read."); }, { once: true });
+        }
+    }
+    function setSource(v, url) {
+        const paused = v.getAttribute('src') && v.paused;
+        if (v.ready) v.resumeAt = v.currentTime;
+        v.ready = false;
+        notice(v, '');
+        v.src = url;
+        if (!paused) v.play().catch(() => {});
+    }
+    function notice(v, text, { button = '', progress = null } = {}) {
+        const box = $('.video-notice', view), bar = $('progress', box), b = $('button', box);
+        box.hidden = !text;
+        $('p', box).textContent = text;
+        bar.hidden = progress === null;
+        if (progress === null) bar.removeAttribute('value'); else bar.value = progress;
+        b.hidden = !button;
+        b.textContent = button;
+    }
+    async function chooseSource(v) {
+        clearTimeout(convertTimer);
+        const { problem, canConvert, videoId } = v.dataset;
+        const want = wanted(v);
+        const direct = `/Videos/Stream/${videoId}`;
+        if (!canConvert || (!problem && +want.audio === 0 && !v.convertPicture && !v.directFailed)) { setSource(v, direct); return; }
+        try {
+            const { state, progress } = await getJson('/Videos/ConversionStatus?' + new URLSearchParams(want));
+            if (video() !== v || JSON.stringify(want) !== JSON.stringify(wanted(v))) return;   // something else was chosen meanwhile
+            if (state === 'ready') { setSource(v, `/Videos/Converted/${videoId}?audio=${want.audio}&picture=${want.picture}`); return; }
+            if (state === 'working') {
+                v.working = true;
+                notice(v, progress ? `Preparing the video: ${Math.floor(progress * 100)}%. Keep this page open.` : 'Preparing the video…', { button: 'Cancel', progress });
+                convertTimer = setTimeout(() => chooseSource(v), 2000);
+                return;
+            }
+            v.working = false;
+            notice(v, state === 'failed' ? "The video couldn't be prepared. The file may be damaged, or the server may be out of space."
+                : v.convertPicture ? "Your browser can't show this video's picture format. It can be converted once, but it may take as long as the movie itself."
+                : +want.audio > 0 ? 'This audio track needs a copy of the video. It is made once and usually takes a few minutes.'
+                : problem && problem !== 'format' ? `Browsers can't play this movie's sound (${problem}). It can be converted once and usually takes a few minutes.`
+                : "Your browser can't play this file as it is. It can be converted once and usually takes a few minutes.",
+                { button: state === 'failed' ? 'Try again' : 'Prepare video' });
+        } catch (e) { showError(e); }
+    }
+    function videoFailed(v) {
+        const src = v.getAttribute('src') || '';
+        if (!src) return;
+        if (v.dataset.canConvert && !(src.includes('/Converted/') && v.convertPicture)) {
+            if (src.includes('/Converted/')) v.convertPicture = true;  // the new container was not enough
+            else v.directFailed = true;
+            if (v.ready) { v.resumeAt = v.currentTime; v.ready = false; }
+            chooseSource(v);
+        } else toast("This video can't be played. The file may have been moved, or your browser doesn't support its format.");
+    }
+    view.addEventListener('change', e => {
+        const v = video();
+        if (e.target.id === 'video-subtitles') showSubtitles(v, +e.target.value);
+        else if (e.target.id === 'video-audio') {
+            remember('rw_audio_' + v.dataset.videoId, e.target.value);
+            chooseSource(v);
+        }
+    });
 
     // ---------- Navigation ----------
     let navigation = null;
@@ -209,6 +340,7 @@
         if (search !== document.activeElement)
             search.value = page === 'search' ? new URLSearchParams(location.search).get('q') || '' : '';
         $$('[data-more]', view).forEach(a => moreObserver.observe(a));
+        setupVideo();
         markCurrent();
         markLiked();
         drawTitle();
@@ -630,6 +762,21 @@
                     : added ? `${added} new video${added === 1 ? '' : 's'} added` : 'Your videos are up to date');
                 if (added) await refresh();
             } finally { b.disabled = false; b.textContent = label; }
+        },
+        'convert-video': async b => {
+            const v = video();
+            b.disabled = true;
+            try {
+                await postForm(v.working ? '/Videos/CancelConversion' : '/Videos/Convert', wanted(v));
+                if (v.working) await new Promise(done => setTimeout(done, 500));
+                await chooseSource(v);
+            } finally { b.disabled = false; }
+        },
+        'toggle-watched': async b => {
+            const watched = !b.dataset.watched;
+            await postForm('/Videos/SetWatched', { id: video().dataset.videoId, watched });
+            b.dataset.watched = watched ? '1' : '';
+            b.textContent = watched ? 'Mark as not watched' : 'Mark as watched';
         },
         'toggle': () => Player.toggle(),
         'next': () => Player.next(),

@@ -372,6 +372,12 @@ namespace SpotifyClone.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("LastWatchedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PositionSeconds")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -380,6 +386,9 @@ namespace SpotifyClone.Migrations
                         .IsRequired()
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<bool>("Watched")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 

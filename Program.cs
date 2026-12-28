@@ -39,6 +39,8 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<SpotifyClone.Services.MusicScannerService>();
 builder.Services.AddScoped<SpotifyClone.Services.VideoScannerService>();
+builder.Services.AddSingleton<SpotifyClone.Services.Ffmpeg>();
+builder.Services.AddSingleton<SpotifyClone.Services.VideoConverter>();
 builder.Services.AddMemoryCache();
 
 var app = builder.Build();

@@ -20,6 +20,20 @@
             </select>
         </form>
     </div>
+    @{ var started = (List<Video>)ViewBag.Started; }
+    @if (started.Count > 0)
+    {
+        <section class="shelf">
+            <div class="shelf-head"><h2>Continue watching</h2></div>
+            <div class="shelf-row video-row">
+                @foreach (var v in started)
+                {
+                    <partial name="_VideoCard" model="v" />
+                }
+            </div>
+        </section>
+        <h2 class="video-all">All videos</h2>
+    }
     @if (Model.Any())
     {
         <div class="grid video-grid" data-list>

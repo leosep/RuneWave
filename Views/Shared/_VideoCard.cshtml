@@ -1,10 +1,21 @@
 @model Video
 <div class="card video-card" data-video>
     <div class="card-art">
-        <partial name="_Cover" model='new CoverModel(null, Model.Title, "video")' />
+        <div class="cover" style="--h:@Ui.Hue(Model.Title)">
+            <svg class="ic"><use href="#i-video" /></svg>
+            <img src="/Videos/Poster/@Model.Id" alt="" loading="lazy" draggable="false" />
+        </div>
+        @if (Model.Watched)
+        {
+            <span class="video-badge">Watched</span>
+        }
         @if (Model.DurationSeconds is int seconds)
         {
             <span class="video-length">@Ui.Duration(seconds)</span>
+            @if (Model.PositionSeconds > 0 && seconds > 0)
+            {
+                <span class="video-progress"><i style="width:@(Math.Min(100, Model.PositionSeconds * 100 / seconds))%"></i></span>
+            }
         }
     </div>
     <a class="card-title" href="/Videos/Play/@Model.Id" title="@Model.Title">@Model.Title</a>

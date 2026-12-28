@@ -4,7 +4,9 @@
 #   -List        only shows what is installed in IIS; changes nothing
 #   -Port N      the site to replace is the one bound to this port
 #   -Yes         does not ask before replacing
-param([Parameter(Mandatory)][string]$Server, [string]$User = 'Administrator', [switch]$List, [int]$Port = 7072, [switch]$Yes)
+#   -Ffmpeg DIR  also installs FFmpeg from this local folder (the one with ffmpeg.exe) in C:\ffmpeg on the server
+# Pending database changes are applied too, after a backup of the database. Needs the dotnet-ef tool.
+param([Parameter(Mandatory)][string]$Server, [string]$User = 'Administrator', [switch]$List, [int]$Port = 7072, [switch]$Yes, [string]$Ffmpeg)
 $ErrorActionPreference = 'Stop'
 
 # Every site and nested application in IIS. Runs on the server.
@@ -30,12 +32,18 @@ if ($List) {
     return
 }
 
+if ($Ffmpeg -and -not ((Test-Path "$Ffmpeg\ffmpeg.exe") -and (Test-Path "$Ffmpeg\ffprobe.exe"))) { throw "ffmpeg.exe and ffprobe.exe are not in $Ffmpeg." }
+
 $work = Join-Path $env:TEMP ('runewave-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $package = "$work.zip"
 
 Write-Host 'Building...'
 dotnet publish (Join-Path $PSScriptRoot 'SpotifyClone.csproj') -c Release -o $work --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'The build failed. Nothing was deployed.' }
+dotnet ef migrations script --idempotent --project (Join-Path $PSScriptRoot 'SpotifyClone.csproj') -o "$work.sql" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The database script failed. Nothing was deployed.' }
+$sql = [IO.File]::ReadAllText("$work.sql")
+$migrations = @(Get-ChildItem (Join-Path $PSScriptRoot 'Migrations') -Filter '*.Designer.cs' | ForEach-Object { $_.Name -replace '\.Designer\.cs$' })
 # The server keeps its own configuration.
 Remove-Item "$work\appsettings*.json", "$work\web.config"
 Compress-Archive "$work\*" $package
@@ -56,6 +64,63 @@ try {
     if ($shared) { Write-Warning "These share its application pool and will stop for a moment: $(($shared | ForEach-Object { $_.Site + $_.Url }) -join ', ')" }
     Write-Host "Replacing site '$($found[0].Site)' at $($found[0].Path)"
     if (-not $Yes -and (Read-Host 'Continue? (y/n)') -ne 'y') { Write-Host 'Cancelled. Nothing was changed.'; return }
+
+    if ($Ffmpeg) {
+        Write-Host 'Installing FFmpeg...'
+        Invoke-Command $session { New-Item -ItemType Directory 'C:\ffmpeg' -Force | Out-Null }
+        Copy-Item (Join-Path $Ffmpeg '*') 'C:\ffmpeg' -ToSession $session -Recurse -Force
+        Invoke-Command $session -ArgumentList $found[0] {
+            param($app)
+            $ErrorActionPreference = 'Stop'
+            & 'C:\ffmpeg\ffmpeg.exe' -v error -version | Out-Null
+            if ($LASTEXITCODE) { throw 'FFmpeg does not run on the server.' }
+            New-Item -ItemType Directory 'C:\VideoCache' -Force | Out-Null
+            icacls 'C:\VideoCache' /grant "IIS AppPool\$($app.Pool):(OI)(CI)M" | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not give the site access to C:\VideoCache.' }
+
+            $file = Join-Path $app.Path 'appsettings.json'
+            $text = [IO.File]::ReadAllText($file)
+            $old = $text | ConvertFrom-Json
+            $new = $text
+            foreach ($setting in @(('VideoCacheFolder', 'C:\VideoCache'), ('FfmpegFolder', 'C:\ffmpeg'))) {
+                if ($old.PSObject.Properties.Name -contains $setting[0]) { continue }
+                $line = '  "' + $setting[0] + '": ' + (ConvertTo-Json $setting[1]) + ','
+                $at = $new.IndexOf('{') + 1
+                $new = $new.Insert($at, "`r`n$line")
+            }
+            $check = $new | ConvertFrom-Json
+            if ($check.ConnectionStrings.DefaultConnection -ne $old.ConnectionStrings.DefaultConnection -or -not $check.FfmpegFolder) { throw 'The new settings are not valid. appsettings.json was not changed.' }
+            [IO.File]::WriteAllText($file, $new)
+            Write-Host "FFmpeg: $($check.FfmpegFolder) | converted videos: $($check.VideoCacheFolder)"
+        }
+    }
+
+    Invoke-Command $session -ArgumentList $found[0], $sql, $migrations {
+        param($app, $sql, $migrations)
+        $ErrorActionPreference = 'Stop'
+        $config = [IO.File]::ReadAllText((Join-Path $app.Path 'appsettings.json')) | ConvertFrom-Json
+        $db = New-Object System.Data.SqlClient.SqlConnection $config.ConnectionStrings.DefaultConnection
+        $db.Open()
+        try {
+            $command = $db.CreateCommand()
+            $command.CommandTimeout = 600
+            $command.CommandText = 'SELECT MigrationId FROM __EFMigrationsHistory'
+            $reader = $command.ExecuteReader()
+            $done = @(while ($reader.Read()) { $reader.GetString(0) })
+            $reader.Close()
+            $pending = @($migrations | Where-Object { $done -notcontains $_ })
+            if (-not $pending) { Write-Host 'The database is up to date.'; return }
+
+            $backup = "$($db.Database)-$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
+            $command.CommandText = "BACKUP DATABASE [$($db.Database)] TO DISK = N'$backup' WITH COPY_ONLY, CHECKSUM"
+            [void]$command.ExecuteNonQuery()
+            Write-Host "Database backup: $backup, in the SQL Server backup folder"
+            foreach ($batch in [regex]::Split($sql, '(?m)^GO\s*$')) {
+                if ($batch.Trim()) { $command.CommandText = $batch; [void]$command.ExecuteNonQuery() }
+            }
+            Write-Host "Database updated: $($pending -join ', ')"
+        } finally { $db.Close() }
+    }
 
     Invoke-Command $session -ArgumentList $remotePackage, $found[0], $Port {
         param($package, $app, $port)
@@ -113,5 +178,5 @@ try {
     }
 } finally {
     Remove-PSSession $session
-    Remove-Item $work, $package -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $work, $package, "$work.sql" -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -8,6 +8,7 @@ RuneWave is a music and video streaming web application built with ASP.NET Core,
 - **Music Upload**: Scan and import MP3 files from a specified folder
 - **Music Playback**: Stream audio files with a responsive player
 - **Video Streaming**: Import videos from a folder (MP4, M4V, MOV, WebM, OGV, MKV) and watch them, jumping to any point
+- **Movies**: Subtitles, posters, audio tracks, resume where you left off, and conversion of formats browsers can't play
 - **Playlists**: Create and manage custom playlists
 - **Favorites**: Mark songs as favorites for quick access
 - **Recently Played**: View recently played songs
@@ -57,7 +58,12 @@ RuneWave is a music and video streaming web application built with ASP.NET Core,
    ```json
    "VideoFolder": "C:\\Path\\To\\Your\\Video\\Folder"
    ```
-   Videos are sent as they are, without conversion. MP4 with H.264 video and AAC audio plays in every browser; MKV and HEVC depend on the browser.
+   MP4 with H.264 video and AAC audio plays in every browser without conversion.
+
+   Optional: install [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg` and `ffprobe`) to get thumbnails, the subtitles and audio tracks inside MKV files, and conversion of AC3, DTS, HEVC, AVI and others:
+   - `FfmpegFolder`: folder that contains the two programs. Empty means they are in the PATH.
+   - `VideoCacheFolder`: where converted copies are kept. The site needs permission to write in it. Empty means the temporary folder.
+   - `VideoCacheMaxGB`: when the copies pass this size, those watched longest ago are deleted.
 
 5. Create or update the database. Run this again after installing a new version:
    ```bash
@@ -95,6 +101,10 @@ RuneWave is a music and video streaming web application built with ASP.NET Core,
 7. **View Recently Played**: Access the Recently Played section to see your listening history.
 
 8. **Watch Videos**: Open Videos and click "Scan video folder", then choose a video. Playing a video pauses the music.
+
+   Files next to a movie are used when they share its name. For `Movie.mp4`:
+   - Subtitles: `Movie.srt`, `Movie.es.srt`, `Movie.en.vtt`
+   - Poster: `Movie.jpg` or `Movie-poster.jpg`; or `poster.jpg` if the movie has a folder of its own
 
 ## Project Structure
 

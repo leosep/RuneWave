@@ -1,10 +1,46 @@
-@model Video
+@model VideoPageModel
 @{
-    ViewData["Title"] = Model.Title;
+    ViewData["Title"] = Model.Video.Title;
     ViewData["Page"] = "video";
+    var id = Model.Video.Id;
 }
 <div class="page">
-    <video class="video-player" src="/Videos/Stream/@Model.Id" controls autoplay playsinline preload="metadata" aria-label="@Model.Title"></video>
-    <h1 class="video-title">@Model.Title</h1>
-    <p class="muted">Added @Model.AddedAt.ToString("MMM d, yyyy")</p>
+    <video class="video-player" controls autoplay playsinline preload="metadata" poster="/Videos/Poster/@id" aria-label="@Model.Video.Title"
+           data-video-id="@id" data-position="@Model.Video.PositionSeconds" data-problem="@Model.Problem" data-picture="@Model.PictureSupport" data-can-convert="@(Model.CanConvert ? "1" : "")">
+        @foreach (var s in Model.Subtitles)
+        {
+            <track kind="subtitles" src="/Videos/Subtitle/@id?track=@s.Id" label="@s.Label" srclang="@(s.Language == "" ? "und" : s.Language)" />
+        }
+    </video>
+    <div class="video-notice" role="status" hidden><p></p><progress max="1" value="0" hidden></progress><button class="btn small" data-action="convert-video"></button></div>
+    <div class="title-row video-head">
+        <h1 class="video-title">@Model.Video.Title</h1>
+        <div class="video-options">
+            @if (Model.Audio.Count > 1)
+            {
+                <label>Audio
+                    <select id="video-audio">
+                        @for (var i = 0; i < Model.Audio.Count; i++)
+                        {
+                            <option value="@i">@Model.Audio[i]</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (Model.Subtitles.Count > 0)
+            {
+                <label>Subtitles
+                    <select id="video-subtitles">
+                        <option value="-1">Off</option>
+                        @for (var i = 0; i < Model.Subtitles.Count; i++)
+                        {
+                            <option value="@i">@Model.Subtitles[i].Label</option>
+                        }
+                    </select>
+                </label>
+            }
+            <button class="btn outline small" data-action="toggle-watched" data-watched="@(Model.Video.Watched ? "1" : "")">@(Model.Video.Watched ? "Mark as not watched" : "Mark as watched")</button>
+        </div>
+    </div>
+    <p class="muted">Added @Model.Video.AddedAt.ToString("MMM d, yyyy")</p>
 </div>

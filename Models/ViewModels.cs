@@ -31,6 +31,21 @@ public class TrackListModel
     public string? Source { get; set; }
 }
 
+public record VideoSubtitle(string Id, string Label, string Language);
+
+public class VideoPageModel
+{
+    public Video Video { get; set; } = new();
+    public List<VideoSubtitle> Subtitles { get; set; } = new();
+    /// <summary>Names of the audio tracks, in the order of the file.</summary>
+    public List<string> Audio { get; set; } = new();
+    /// <summary>Why the file cannot be played as it is, or null: "format" or the name of the audio codec.</summary>
+    public string? Problem { get; set; }
+    /// <summary>"yes", "no", or the codec string to ask the browser about.</summary>
+    public string PictureSupport { get; set; } = "yes";
+    public bool CanConvert { get; set; }
+}
+
 public record CoverModel(string? Url, string? Seed, string Icon = "note");
 
 public static class Ui
