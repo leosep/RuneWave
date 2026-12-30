@@ -84,6 +84,24 @@
     </aside>
 
     <main class="main" id="scroller" tabindex="-1">
+        <section class="stage mini" id="stage" aria-label="Video" hidden>
+            <div class="stage-frame">
+                <video playsinline preload="metadata"></video>
+                <button class="stage-open" data-action="open-video" aria-label="Back to the video" title="Back to the video"></button>
+                <button class="icon-btn stage-close" data-action="close-mini" aria-label="Pause and close the video" title="Pause and close"><svg class="ic"><use href="#i-close" /></svg></button>
+            </div>
+            <div class="stage-controls">
+                <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Position" disabled />
+                <div class="now-times"><span data-np="time">0:00</span><span data-np="duration">0:00</span></div>
+                <partial name="_PlayerControls" />
+            </div>
+            <div class="video-notice" role="status" hidden><p></p><progress max="1" value="0" hidden></progress><button class="btn small" data-action="convert-video"></button></div>
+            <div class="video-options">
+                <label hidden>Audio <select id="video-audio"></select></label>
+                <label hidden>Subtitles <select id="video-subtitles"></select></label>
+                <button class="btn outline small stage-full" data-action="fullscreen">Full screen</button>
+            </div>
+        </section>
         <div id="view" data-page="@ViewData["Page"]">
             @RenderBody()
         </div>
@@ -108,7 +126,7 @@
             <partial name="_PlayerControls" />
             <div class="p-seek">
                 <span data-np="time">0:00</span>
-                <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Song position" disabled />
+                <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Position" disabled />
                 <span data-np="duration">0:00</span>
             </div>
         </div>
@@ -116,6 +134,7 @@
             <button class="icon-btn" data-action="add-current" data-np="add" aria-label="Add to playlist" title="Add to playlist" hidden><svg class="ic"><use href="#i-plus" /></svg></button>
             <button class="icon-btn toggle" data-action="toggle-queue" data-np="queue" aria-label="Queue" title="Queue (Q)" aria-expanded="false"><svg class="ic"><use href="#i-queue" /></svg></button>
             <button class="icon-btn" data-action="mute" data-np="mute" aria-label="Mute" title="Mute (M)"><svg class="ic"><use href="#i-volume" /></svg></button>
+            <button class="icon-btn" data-action="fullscreen" data-np="fullscreen" aria-label="Full screen" title="Full screen (F)" hidden><svg class="ic"><use href="#i-full" /></svg></button>
             <input type="range" class="range volume" data-np="volume" min="0" max="100" value="70" aria-label="Volume" />
         </div>
     </section>
@@ -132,7 +151,7 @@
             <button class="icon-btn like" data-action="like-current" data-np="like" aria-label="Save to Liked Songs" hidden><svg class="ic"><use href="#i-heart" /></svg></button>
         </div>
         <div>
-            <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Song position" disabled />
+            <input type="range" class="range" data-np="seek" min="0" max="1" step="any" value="0" aria-label="Position" disabled />
             <div class="now-times"><span data-np="time">0:00</span><span data-np="duration">0:00</span></div>
         </div>
         <partial name="_PlayerControls" />

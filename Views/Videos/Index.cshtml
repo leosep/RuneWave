@@ -36,7 +36,7 @@
     }
     @if (Model.Any())
     {
-        <div class="grid video-grid" data-list>
+        <div class="grid video-grid" data-list data-context="videos" data-source="/Videos/QueueJson?@query">
             @foreach (var v in Model)
             {
                 <partial name="_VideoCard" model="v" />

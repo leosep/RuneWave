@@ -1,5 +1,5 @@
 @model Video
-<div class="card video-card" data-video>
+<div class="card video-card" data-track data-kind="video" data-id="@Model.Id" data-title="@Model.Title" data-art="/Videos/Poster/@Model.Id">
     <div class="card-art">
         <div class="cover" style="--h:@Ui.Hue(Model.Title)">
             <svg class="ic"><use href="#i-video" /></svg>
@@ -17,6 +17,7 @@
                 <span class="video-progress"><i style="width:@(Math.Min(100, Model.PositionSeconds * 100 / seconds))%"></i></span>
             }
         }
+        <button class="play-fab" data-action="play-track" aria-label="Play @Model.Title"><partial name="_PlayIcons" /></button>
     </div>
     <a class="card-title" href="/Videos/Play/@Model.Id" title="@Model.Title">@Model.Title</a>
 </div>

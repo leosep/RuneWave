@@ -100,7 +100,7 @@ RuneWave is a music and video streaming web application built with ASP.NET Core,
 
 7. **View Recently Played**: Access the Recently Played section to see your listening history.
 
-8. **Watch Videos**: Open Videos and click "Scan video folder", then choose a video. Playing a video pauses the music.
+8. **Watch Videos**: Open Videos and click "Scan video folder", then choose a video. Videos share the player with music and radio: the same bar, queue and volume. If you leave the page, the video goes on in a miniature; click it to return.
 
    Files next to a movie are used when they share its name. For `Movie.mp4`:
    - Subtitles: `Movie.srt`, `Movie.es.srt`, `Movie.en.vtt`

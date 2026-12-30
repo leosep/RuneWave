@@ -42,7 +42,7 @@
         }
         return c;
     }
-    const trackCover = t => t.kind === 'radio' ? coverEl(t.art, t.title, 'radio') : coverEl(t.art, t.album || t.title);
+    const trackCover = t => Player.isSong(t) ? coverEl(t.art, t.album || t.title) : coverEl(t.art, t.title, t.kind);
 
     // A broken image reveals the coloured placeholder underneath.
     document.addEventListener('error', e => { if (e.target.matches?.('.cover img')) e.target.remove(); }, true);
@@ -114,98 +114,127 @@
     }
 
     // ---------- Video ----------
-    // The video page uses the browser's own controls. Only one thing sounds at a time: video or music.
-    const video = () => $('video', view);
-    const toggleVideo = v => v.paused ? v.play().catch(() => {}) : v.pause();
-    function stopVideo() {
-        const v = video();
-        if (!v) return;
-        saveVideo(v);
-        clearTimeout(convertTimer);
-        v.pause();
-        v.removeAttribute('src');                                      // ends the download
-        v.load();
+    // The <video> lives outside #view, so it keeps playing while the pages change: large on its own page, and as a
+    // miniature everywhere else. Player decides what plays; this finds the file, the subtitles and the saved place.
+    const stage = $('#stage');
+    const video = $('video', stage);
+    const audioSelect = $('#video-audio'), subtitleSelect = $('#video-subtitles');
+    let clip = null;                                                   // the video being shown and what is known about it
+    let convertTimer = null;
+    let miniClosed = true;                                             // until something plays
+
+    const videoPage = () => $('[data-video-page]', view);
+    const currentVideo = () => Player.isVideo(Player.current) ? Player.current : null;
+    const isCurrent = c => c === clip && currentVideo()?.id === c.id;
+    const onVideoPage = () => !!currentVideo() && videoPage()?.dataset.id === currentVideo().id;
+    const openVideo = () => {
+        if (!currentVideo()) return;
+        if (onVideoPage()) scroller.scrollTop = 0;
+        else return navigate('/Videos/Play/' + currentVideo().id);
+    };
+
+    function drawStage() {
+        const t = currentVideo(), large = onVideoPage();
+        if (t && Player.playing) miniClosed = false;
+        stage.hidden = !t || (!large && miniClosed);
+        stage.classList.toggle('mini', !large);
+        document.body.classList.toggle('watching', large);
+        const still = $('.video-still', view);
+        if (still) still.hidden = large;
+        $$('[data-np=fullscreen]').forEach(b => b.hidden = !t);
     }
-    view.addEventListener('play', () => { if (Player.playing) Player.toggle(); }, true);
-    view.addEventListener('error', e => { if (e.target.matches('video')) videoFailed(e.target); }, true);
-    view.addEventListener('loadedmetadata', e => {
-        const v = e.target;
-        if (!v.matches('video')) return;
-        const at = v.resumeAt;
-        v.resumeAt = 0;
-        if (at > 0 && at < v.duration - 5) {
-            v.currentTime = at;
-            if (!v.greeted) toast(`Resumed at ${formatTime(at)}`, { label: 'Start over', run: () => { v.currentTime = 0; } });
-        }
-        v.greeted = true;
-        v.ready = true;                                                // from here on the position is worth saving
-    }, true);
-    view.addEventListener('timeupdate', e => { if (Math.abs(e.target.currentTime - (e.target.savedAt ?? 0)) >= 10) saveVideo(e.target); }, true);
-    view.addEventListener('pause', e => { if (!e.target.ended) saveVideo(e.target); }, true);
-    view.addEventListener('ended', e => saveVideo(e.target), true);
-    window.addEventListener('pagehide', () => { if (video()) saveVideo(video()); });
 
     const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* not essential */ } };
 
     /** Keeps the place in the server, so that it can be resumed on another device. The credits count as the end. */
-    function saveVideo(v) {
-        if (!v.ready || !v.duration || v.savedAt === v.currentTime) return;
-        const finished = v.ended || v.currentTime > v.duration * .95;
-        if (v.finished && finished) return;
-        if (!v.savedAt && v.currentTime < 5) return;                   // opened and left
-        v.savedAt = v.currentTime;
-        v.finished = finished;
-        request('/Videos/Progress', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: v.dataset.videoId, position: Math.floor(v.currentTime), finished }) }).catch(() => {});
+    function saveVideo() {
+        const { currentTime, duration, ended } = video;
+        if (!clip?.ready || !duration || clip.savedAt === currentTime) return;
+        const finished = ended || currentTime > duration * .95;
+        if (clip.finished && finished) return;
+        if (!clip.savedAt && currentTime < 5) return;                  // opened and left
+        clip.savedAt = currentTime;
+        clip.finished = finished;
+        request('/Videos/Progress', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: clip.id, position: Math.floor(currentTime), finished }) }).catch(() => {});
+    }
+    // Capturing on the parent runs these before the player's own listeners, which may move on to another video.
+    stage.addEventListener('timeupdate', () => { if (Math.abs(video.currentTime - (clip?.savedAt ?? 0)) >= 10) saveVideo(); }, true);
+    stage.addEventListener('pause', () => { if (!video.ended) saveVideo(); }, true);
+    stage.addEventListener('ended', saveVideo, true);
+    window.addEventListener('pagehide', saveVideo);
+
+    async function loadVideo(track, time) {
+        clearTimeout(convertTimer);
+        const mine = clip = { id: track.id };
+        notice('');
+        [...video.textTracks].forEach(t => { t.mode = 'disabled'; });  // or the last line would stay on screen
+        video.replaceChildren();
+        video.poster = '/Videos/Poster/' + track.id;
+        fillSelect(audioSelect, []);
+        fillSelect(subtitleSelect, []);
+        try {
+            const info = await getJson('/Videos/Info/' + track.id);
+            if (!isCurrent(mine)) return;
+            mine.info = info;
+            mine.convertPicture = info.picture === 'no' || (info.picture !== 'yes' && !video.canPlayType(info.picture));
+            // The server knows the place even if another device moved it; the local one is only more exact.
+            const resume = !time || Math.abs(info.position - time) > 15;
+            mine.startAt = resume ? info.position : time;
+            mine.announce = resume;
+            if (info.audio.length > 1) fillSelect(audioSelect, info.audio);
+            const saved = localStorage.getItem('rw_audio_' + mine.id);
+            if (saved && audioSelect.options[saved]) audioSelect.value = saved;
+            setupSubtitles(info.subtitles, mine.id);
+            await chooseSource(mine);
+        } catch {
+            if (!isCurrent(mine)) return;
+            Player.videoWaiting();
+            toast("This video can't be opened. It may have been removed.");
+        }
+    }
+    function fillSelect(select, labels, first = 0) {
+        select.replaceChildren(...labels.map((label, i) => new Option(label, i + first)));
+        select.closest('label').hidden = !labels.length;
+    }
+
+    function setupSubtitles(subtitles, id) {
+        if (!subtitles.length) return;
+        fillSelect(subtitleSelect, ['Off', ...subtitles.map(s => s.label)], -1);
+        video.append(...subtitles.map(s => {
+            const track = el('track');
+            track.kind = 'subtitles';
+            track.src = `/Videos/Subtitle/${id}?track=${s.id}`;
+            track.label = s.label;
+            track.srclang = s.language || 'und';
+            return track;
+        }));
+        const language = localStorage.getItem('rw_subtitles');
+        const i = language ? subtitles.findIndex(s => (s.language || 'und') === language) : -1;
+        if (i >= 0) showSubtitles(i);
+    }
+    video.textTracks.addEventListener('change', () => {                // also from the browser's menu in full screen
+        const tracks = [...video.textTracks];
+        if (!tracks.length) return;
+        const on = tracks.findIndex(t => t.mode === 'showing');
+        subtitleSelect.value = on;
+        remember('rw_subtitles', on >= 0 ? tracks[on].language : '');
+    });
+    function showSubtitles(index) {
+        [...video.textTracks].forEach((t, i) => { t.mode = i === index ? 'showing' : 'disabled'; });
+        subtitleSelect.value = index;
+        const track = $$('track', video)[index];
+        if (track && track.readyState < 2) {
+            const wait = setTimeout(() => { if (track.isConnected) toast('Reading the subtitles. With a long movie this can take a minute.'); }, 1500);
+            track.addEventListener('load', () => clearTimeout(wait), { once: true });
+            track.addEventListener('error', () => { clearTimeout(wait); if (track.isConnected) toast("These subtitles can't be read."); }, { once: true });
+        }
     }
 
     // Some files need a copy made by the server: for another audio track, or for sound or picture the browser can't play.
-    let convertTimer = null;
-    const wanted = v => ({ id: v.dataset.videoId, audio: $('#video-audio')?.value || 0, picture: v.convertPicture });
+    const wanted = c => ({ id: c.id, audio: audioSelect.value || 0, picture: c.convertPicture });
 
-    function setupVideo() {
-        const v = video();
-        if (!v || v.dataset.setup) return;
-        v.dataset.setup = '1';
-        v.resumeAt = +v.dataset.position;
-        const support = v.dataset.picture;
-        v.convertPicture = support === 'no' || (support !== 'yes' && !v.canPlayType(support));
-        const audio = $('#video-audio');
-        const saved = localStorage.getItem('rw_audio_' + v.dataset.videoId);
-        if (audio && saved && audio.options[saved]) audio.value = saved;
-
-        const subtitles = $('#video-subtitles');
-        if (subtitles) {
-            const language = localStorage.getItem('rw_subtitles');
-            const i = language ? [...v.textTracks].findIndex(t => t.language === language) : -1;
-            if (i >= 0) showSubtitles(v, i);
-            v.textTracks.addEventListener('change', () => {            // also from the video's own menu
-                const on = [...v.textTracks].findIndex(t => t.mode === 'showing');
-                subtitles.value = on;
-                remember('rw_subtitles', on >= 0 ? v.textTracks[on].language : '');
-            });
-        }
-        chooseSource(v);
-    }
-    function showSubtitles(v, index) {
-        [...v.textTracks].forEach((t, i) => { t.mode = i === index ? 'showing' : 'disabled'; });
-        $('#video-subtitles').value = index;
-        const track = $$('track', v)[index];
-        if (track && track.readyState < 2) {
-            const wait = setTimeout(() => toast('Reading the subtitles. With a long movie this can take a minute.'), 1500);
-            track.addEventListener('load', () => clearTimeout(wait), { once: true });
-            track.addEventListener('error', () => { clearTimeout(wait); toast("These subtitles can't be read."); }, { once: true });
-        }
-    }
-    function setSource(v, url) {
-        const paused = v.getAttribute('src') && v.paused;
-        if (v.ready) v.resumeAt = v.currentTime;
-        v.ready = false;
-        notice(v, '');
-        v.src = url;
-        if (!paused) v.play().catch(() => {});
-    }
-    function notice(v, text, { button = '', progress = null } = {}) {
-        const box = $('.video-notice', view), bar = $('progress', box), b = $('button', box);
+    function notice(text, { button = '', progress = null } = {}) {
+        const box = $('.video-notice', stage), bar = $('progress', box), b = $('button', box);
         box.hidden = !text;
         $('p', box).textContent = text;
         bar.hidden = progress === null;
@@ -213,49 +242,86 @@
         b.hidden = !button;
         b.textContent = button;
     }
-    async function chooseSource(v) {
+    function useSource(c, url) {
+        notice('');
+        c.working = false;
+        const time = c.startAt ?? Player.time;
+        c.startAt = null;
+        c.ready = false;
+        Player.setVideoUrl(url, time);
+    }
+    async function chooseSource(c) {
         clearTimeout(convertTimer);
-        const { problem, canConvert, videoId } = v.dataset;
-        const want = wanted(v);
-        const direct = `/Videos/Stream/${videoId}`;
-        if (!canConvert || (!problem && +want.audio === 0 && !v.convertPicture && !v.directFailed)) { setSource(v, direct); return; }
+        if (!isCurrent(c) || !c.info) return;
+        const { problem, canConvert } = c.info;
+        const want = wanted(c);
+        const direct = '/Videos/Stream/' + c.id;
+        if (!canConvert || (!problem && +want.audio === 0 && !c.convertPicture && !c.directFailed)) { useSource(c, direct); return; }
         try {
             const { state, progress } = await getJson('/Videos/ConversionStatus?' + new URLSearchParams(want));
-            if (video() !== v || JSON.stringify(want) !== JSON.stringify(wanted(v))) return;   // something else was chosen meanwhile
-            if (state === 'ready') { setSource(v, `/Videos/Converted/${videoId}?audio=${want.audio}&picture=${want.picture}`); return; }
+            if (!isCurrent(c) || JSON.stringify(want) !== JSON.stringify(wanted(c))) return;   // something else was chosen meanwhile
+            if (state === 'ready') { useSource(c, `/Videos/Converted/${c.id}?audio=${want.audio}&picture=${want.picture}`); return; }
+            Player.videoWaiting();
             if (state === 'working') {
-                v.working = true;
-                notice(v, progress ? `Preparing the video: ${Math.floor(progress * 100)}%. Keep this page open.` : 'Preparing the video…', { button: 'Cancel', progress });
-                convertTimer = setTimeout(() => chooseSource(v), 2000);
+                c.working = true;
+                notice(progress ? `Preparing the video: ${Math.floor(progress * 100)}%. It will start when it's ready.` : 'Preparing the video…', { button: 'Cancel', progress });
+                convertTimer = setTimeout(() => chooseSource(c), 2000);
                 return;
             }
-            v.working = false;
-            notice(v, state === 'failed' ? "The video couldn't be prepared. The file may be damaged, or the server may be out of space."
-                : v.convertPicture ? "Your browser can't show this video's picture format. It can be converted once, but it may take as long as the movie itself."
+            c.working = false;
+            const text = state === 'failed' ? "The video couldn't be prepared. The file may be damaged, or the server may be out of space."
+                : c.convertPicture ? "Your browser can't show this video's picture format. It can be converted once, but it may take as long as the movie itself."
                 : +want.audio > 0 ? 'This audio track needs a copy of the video. It is made once and usually takes a few minutes.'
                 : problem && problem !== 'format' ? `Browsers can't play this movie's sound (${problem}). It can be converted once and usually takes a few minutes.`
-                : "Your browser can't play this file as it is. It can be converted once and usually takes a few minutes.",
-                { button: state === 'failed' ? 'Try again' : 'Prepare video' });
-        } catch (e) { showError(e); }
-    }
-    function videoFailed(v) {
-        const src = v.getAttribute('src') || '';
-        if (!src) return;
-        if (v.dataset.canConvert && !(src.includes('/Converted/') && v.convertPicture)) {
-            if (src.includes('/Converted/')) v.convertPicture = true;  // the new container was not enough
-            else v.directFailed = true;
-            if (v.ready) { v.resumeAt = v.currentTime; v.ready = false; }
-            chooseSource(v);
-        } else toast("This video can't be played. The file may have been moved, or your browser doesn't support its format.");
-    }
-    view.addEventListener('change', e => {
-        const v = video();
-        if (e.target.id === 'video-subtitles') showSubtitles(v, +e.target.value);
-        else if (e.target.id === 'video-audio') {
-            remember('rw_audio_' + v.dataset.videoId, e.target.value);
-            chooseSource(v);
+                : "Your browser can't play this file as it is. It can be converted once and usually takes a few minutes.";
+            notice(text, { button: state === 'failed' ? 'Try again' : 'Prepare video' });
+            if (!onVideoPage()) toast('This video has to be prepared before it can play.', { label: 'Open', run: openVideo });
+        } catch (e) {
+            if (!isCurrent(c)) return;
+            Player.videoWaiting();
+            showError(e);
         }
+    }
+    /** Whether another version of the file is worth trying. */
+    function videoFailed(src) {
+        const c = clip, converted = src.includes('/Converted/');
+        if (!c?.info?.canConvert || (converted && c.convertPicture)) return false;
+        if (converted) c.convertPicture = true;                        // the new container was not enough
+        else c.directFailed = true;
+        chooseSource(c);
+        return true;
+    }
+
+    Player.attachVideo(video, {
+        load: loadVideo,
+        leave() { saveVideo(); if (clip) clip.ready = false; },
+        failed: videoFailed
     });
+    video.addEventListener('loadedmetadata', () => {
+        if (!clip) return;
+        const { id } = clip;
+        if (clip.announce && video.currentTime > 0)
+            toast(`Resumed at ${formatTime(video.currentTime)}`, { label: 'Start over', run: () => { if (currentVideo()?.id === id) Player.seek(0); } });
+        clip.announce = false;
+        clip.ready = true;                                             // from here on the position is worth saving
+    });
+    subtitleSelect.addEventListener('change', () => showSubtitles(+subtitleSelect.value));
+    audioSelect.addEventListener('change', () => {
+        remember('rw_audio_' + clip.id, audioSelect.value);
+        chooseSource(clip);
+    });
+
+    // In full screen the page's controls are not visible, so the browser's own ones take over.
+    async function toggleFullscreen() {
+        if (!currentVideo()) return;
+        if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+        if (stage.hidden) { miniClosed = false; drawStage(); }
+        if (!video.requestFullscreen) { video.webkitEnterFullscreen?.(); return; }   // iPhone
+        try { await video.requestFullscreen(); } catch { toast("Your browser didn't allow full screen."); }
+    }
+    document.addEventListener('fullscreenchange', () => { video.controls = document.fullscreenElement === video; });
+    video.addEventListener('click', () => { if (!video.controls) Player.toggle(); });
+    video.addEventListener('dblclick', () => { if (!video.controls) toggleFullscreen(); });
 
     // ---------- Navigation ----------
     let navigation = null;
@@ -285,7 +351,6 @@
             const top = keepScroll ? scroller.scrollTop : mode === 'pop' ? scrolls.get(entry) || 0 : 0;
             const active = view.contains(document.activeElement) ? document.activeElement : null;
 
-            stopVideo();
             view.innerHTML = fresh.innerHTML;
             view.dataset.page = fresh.dataset.page || '';
             pageTitle = doc.title;
@@ -298,14 +363,14 @@
             } else if (mode === 'push' && document.activeElement !== $('#search')) scroller.focus({ preventScroll: true });
             closeNowPlaying();
             viewChanged();
+            if (mode === 'push') playPage();
         } catch (e) {
             if (e.name !== 'AbortError') showError(e);
         } finally {
             if (navigation === mine) { navigation = null; document.body.classList.remove('navigating'); }
         }
     }
-    // A page with a video is left alone, or the video would start again.
-    const refresh = () => video() ? undefined : navigate(location.href, { mode: 'replace', keepScroll: true });
+    const refresh = () => navigate(location.href, { mode: 'replace', keepScroll: true });
 
     window.addEventListener('popstate', e => {
         scrolls.set(entry, scroller.scrollTop);
@@ -320,7 +385,7 @@
         try {
             const doc = parse(await (await request(target.href)).text());
             if (!target.isConnected) return;
-            $('[data-list]', view).append(...$$('[data-track], [data-video]', doc));
+            $('[data-list]', view).append(...$$('[data-track]', doc));
             const more = $('[data-more]', doc);
             if (more) { target.replaceWith(more); moreObserver.observe(more); } else target.remove();
             markCurrent();
@@ -340,10 +405,16 @@
         if (search !== document.activeElement)
             search.value = page === 'search' ? new URLSearchParams(location.search).get('q') || '' : '';
         $$('[data-more]', view).forEach(a => moreObserver.observe(a));
-        setupVideo();
+        drawStage();
         markCurrent();
         markLiked();
         drawTitle();
+    }
+
+    /** Opening the page of a video plays it. Going back to it, or reloading it, does not interrupt other things. */
+    function playPage() {
+        const page = videoPage();
+        if (page && page.dataset.id !== currentVideo()?.id) Player.play([trackOf(page)]);
     }
 
     const submitLive = debounce(form => {
@@ -382,6 +453,12 @@
         }
         Player.play(tracks, i, list.dataset.context);
     }
+    /** A click on the title of a video: plays it with its list behind it, and opens its page. */
+    async function watch(node, url) {
+        if (node.dataset.id !== currentVideo()?.id) await playTrack(node);
+        else if (!Player.playing && !Player.loading) Player.toggle();
+        await navigate(url, { mode: url === location.href ? 'replace' : 'push' });
+    }
     function playTrack(node) {
         const list = node.closest('[data-list]');
         const t = trackOf(node);
@@ -415,12 +492,12 @@
         $$('.track .like', view).forEach(b => setLikeButton(b, liked.has(b.closest('[data-track]').dataset.id)));
         const t = Player.current;
         $$('[data-np=like]').forEach(b => {
-            b.hidden = !t || Player.isRadio(t) || !signedIn;
-            setLikeButton(b, !!t && liked.has(t.id));
+            b.hidden = !Player.isSong(t) || !signedIn;
+            setLikeButton(b, Player.isSong(t) && liked.has(t.id));
         });
     }
     async function toggleLike(track) {
-        if (!track || track.kind === 'radio' || !signedIn) return;
+        if (!Player.isSong(track) || !signedIn) return;
         const set = on => { if (on) liked.add(track.id); else liked.delete(track.id); markLiked(); };
         const before = liked.has(track.id);
         set(!before);
@@ -549,6 +626,11 @@
         return [
             { icon: 'next', label: 'Play next', run: () => { Player.playNext(track); toast('Playing next'); } },
             { icon: 'queue', label: 'Add to queue', run: () => { Player.addToQueue(track); toast('Added to queue'); } },
+            ...(Player.isSong(track) ? songMenu(track, row, playlistId) : [])
+        ];
+    }
+    function songMenu(track, row, playlistId) {
+        return [
             '-',
             { icon: 'heart', label: liked.has(track.id) ? 'Remove from Liked Songs' : 'Save to Liked Songs', run: () => toggleLike(track) },
             { icon: 'plus', label: 'Add to playlist…', stay: true, run: () => showPlaylistPicker(track) },
@@ -599,7 +681,7 @@
         $$('[data-np=title]').forEach(n => { n.textContent = t?.title || ''; n.title = t?.title || ''; });
         $$('[data-np=artist]').forEach(n => n.textContent = t?.artist || '');
         $$('[data-np=cover]').forEach(n => n.replaceChildren(...(t ? [trackCover(t)] : [])));
-        if (t) now.style.setProperty('--h', hue(t.kind === 'radio' ? t.title : t.album || t.title));
+        if (t) now.style.setProperty('--h', hue(t.album || t.title));
         else closeNowPlaying();
         if ('mediaSession' in navigator) {
             navigator.mediaSession.metadata = t && new MediaMetadata({
@@ -620,15 +702,16 @@
         $$('[data-np=repeat]').forEach(b => {
             b.classList.toggle('on', Player.repeat !== 'none');
             b.classList.toggle('one-on', Player.repeat === 'one');
-            b.setAttribute('aria-label', { none: 'Repeat: off', all: 'Repeat: all', one: 'Repeat: this song' }[Player.repeat]);
+            b.setAttribute('aria-label', { none: 'Repeat: off', all: 'Repeat: all', one: 'Repeat: this one' }[Player.repeat]);
         });
-        $$('[data-np=add]').forEach(b => b.hidden = !t || Player.isRadio(t) || !signedIn);
+        $$('[data-np=add]').forEach(b => b.hidden = !Player.isSong(t) || !signedIn);
         $$('[data-np=mute]').forEach(b => {
             $('use', b).setAttribute('href', Player.volume ? '#i-volume' : '#i-mute');
             b.setAttribute('aria-label', Player.volume ? 'Mute' : 'Unmute');
         });
         $$('[data-np=volume]').forEach(r => setRange(r, Player.volume, 100));
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = !t ? 'none' : Player.playing ? 'playing' : 'paused';
+        drawStage();
         markCurrent();
         markLiked();
         drawTitle();
@@ -689,19 +772,28 @@
 
     if ('mediaSession' in navigator) {
         const on = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not supported */ } };
-        on('play', () => { if (video()) video().play().catch(() => {}); else if (!Player.playing) Player.toggle(); });
-        on('pause', () => { if (Player.playing) Player.toggle(); else video()?.pause(); });
+        on('play', () => { if (!Player.playing) Player.toggle(); });
+        on('pause', () => { if (Player.playing) Player.toggle(); });
         on('nexttrack', () => Player.next());
         on('previoustrack', () => Player.prev());
         on('seekto', d => Player.seek(d.seekTime));
     }
 
+    // When the queue moves on to another video, the page of the previous one follows it.
+    let shownVideo = null;
+    function followVideo() {
+        const id = currentVideo()?.id ?? null, page = videoPage();
+        if (id && id !== shownVideo && shownVideo && page?.dataset.id === shownVideo) navigate('/Videos/Play/' + id, { mode: 'replace' });
+        shownVideo = id;
+    }
+
     Player.on(type => {
         if (type === 'time') drawTime();
-        else if (type === 'change') { if (Player.playing) video()?.pause(); drawPlayer(); }
+        else if (type === 'change') { drawPlayer(); followVideo(); }
         else if (type === 'played') request('/Songs/TrackPlay', { method: 'POST', body: new URLSearchParams({ songId: Player.current.id }) }).catch(() => {});
         else if (type === 'radio-error') toast("This station isn't responding. It may be offline.");
-        else if (type === 'song-error') toast("This song can't be played. The file may have been moved.");
+        else if (type === 'song-error') toast(currentVideo() ? "This video can't be played. The file may have been moved, or your browser doesn't support its format."
+            : "This song can't be played. The file may have been moved.");
     });
 
     $$('[data-np=seek]').forEach(r => {
@@ -764,17 +856,17 @@
             } finally { b.disabled = false; b.textContent = label; }
         },
         'convert-video': async b => {
-            const v = video();
+            const c = clip;
             b.disabled = true;
             try {
-                await postForm(v.working ? '/Videos/CancelConversion' : '/Videos/Convert', wanted(v));
-                if (v.working) await new Promise(done => setTimeout(done, 500));
-                await chooseSource(v);
+                await postForm(c.working ? '/Videos/CancelConversion' : '/Videos/Convert', wanted(c));
+                if (c.working) await new Promise(done => setTimeout(done, 500));
+                await chooseSource(c);
             } finally { b.disabled = false; }
         },
         'toggle-watched': async b => {
             const watched = !b.dataset.watched;
-            await postForm('/Videos/SetWatched', { id: video().dataset.videoId, watched });
+            await postForm('/Videos/SetWatched', { id: videoPage().dataset.id, watched });
             b.dataset.watched = watched ? '1' : '';
             b.textContent = watched ? 'Mark as not watched' : 'Mark as watched';
         },
@@ -785,7 +877,10 @@
         'repeat': () => Player.cycleRepeat(),
         'mute': () => Player.toggleMute(),
         'toggle-queue': toggleQueue,
-        'open-now-playing': () => { if (Player.current) now.hidden = false; },
+        'open-now-playing': () => { if (currentVideo()) return openVideo(); if (Player.current) now.hidden = false; },
+        'open-video': openVideo,
+        'close-mini': () => { if (Player.playing) Player.toggle(); miniClosed = true; drawStage(); },
+        'fullscreen': toggleFullscreen,
         'close-now-playing': closeNowPlaying,
         'back': () => history.back(),
         'forward': () => history.forward(),
@@ -810,6 +905,8 @@
         const a = e.target.closest('a[href]');
         if (!a || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.origin !== location.origin || a.getAttribute('href').startsWith('#')) return;
         e.preventDefault();
+        const card = a.closest('[data-kind=video]');
+        if (card) { watch(card, a.href).catch(showError); return; }
         if (a.matches('.tabs [data-nav=search]')) $('#search').focus();
         navigate(a.href, { mode: a.href === location.href ? 'replace' : 'push' });
     });
@@ -840,16 +937,7 @@
         if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').select(); return; }
         if (e.key === 'Escape') { closeNowPlaying(); return; }
         if (e.altKey || e.target.closest('input, select, textarea')) return;
-        const v = video();
-        if (v && !mod && !Player.playing) {                            // on a video page the keys control the video
-            if (e.target === v && e.key !== 'f') return;               // its own controls already handle them
-            const keys = {
-                ' ': () => toggleVideo(v), m: () => { v.muted = !v.muted; },
-                f: () => document.fullscreenElement ? document.exitFullscreen() : v.requestFullscreen?.(),
-                ArrowRight: () => { v.currentTime += 5; }, ArrowLeft: () => { v.currentTime -= 5; }
-            }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-            if (keys && !(e.key === ' ' && e.target.closest('button, a, summary'))) { e.preventDefault(); if (!e.repeat || e.key !== ' ') keys(); return; }
-        }
+        if (e.target === video && video.controls && e.key.toLowerCase() !== 'f') return;   // the browser's controls already handle them
         if (e.code === 'Space') {
             if (e.target.closest('button, a, summary')) return;
             e.preventDefault();
@@ -859,7 +947,7 @@
         const arrows = mod
             ? { ArrowRight: () => Player.next(), ArrowLeft: () => Player.prev(), ArrowUp: () => Player.setVolume(Player.volume + 5), ArrowDown: () => Player.setVolume(Player.volume - 5) }
             : { ArrowRight: () => Player.seek(Player.time + 5), ArrowLeft: () => Player.seek(Player.time - 5) };
-        const letters = { m: () => Player.toggleMute(), s: () => Player.toggleShuffle(), r: () => Player.cycleRepeat(), l: () => toggleLike(Player.current), q: toggleQueue };
+        const letters = { m: () => Player.toggleMute(), s: () => Player.toggleShuffle(), r: () => Player.cycleRepeat(), l: () => toggleLike(Player.current), q: toggleQueue, f: toggleFullscreen };
         const run = arrows[e.key] || (!mod && letters[e.key.toLowerCase()]);
         if (run) { e.preventDefault(); run(); }
     });
@@ -899,6 +987,8 @@
     viewChanged();
     if (signedIn) {
         Player.restore();
+        // A link opened from outside plays its video, unless something was already playing here.
+        if (performance.getEntriesByType('navigation')[0]?.type === 'navigate' && !Player.playing && !Player.loading) playPage();
         getJson('/Songs/FavoriteIds').then(ids => { ids.forEach(id => liked.add(String(id))); markLiked(); }).catch(showError);
         loadSidebar().catch(showError);
     }

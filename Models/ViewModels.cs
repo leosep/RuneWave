@@ -33,16 +33,17 @@ public class TrackListModel
 
 public record VideoSubtitle(string Id, string Label, string Language);
 
-public class VideoPageModel
+/// <summary>What the player needs to know to play a video.</summary>
+public class VideoInfo
 {
-    public Video Video { get; set; } = new();
+    public int Position { get; set; }
     public List<VideoSubtitle> Subtitles { get; set; } = new();
     /// <summary>Names of the audio tracks, in the order of the file.</summary>
     public List<string> Audio { get; set; } = new();
     /// <summary>Why the file cannot be played as it is, or null: "format" or the name of the audio codec.</summary>
     public string? Problem { get; set; }
     /// <summary>"yes", "no", or the codec string to ask the browser about.</summary>
-    public string PictureSupport { get; set; } = "yes";
+    public string Picture { get; set; } = "yes";
     public bool CanConvert { get; set; }
 }
 

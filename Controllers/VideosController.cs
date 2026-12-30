@@ -35,9 +35,6 @@ public class VideosController : Controller
         page = Math.Clamp(page, 1, 100_000);
         var query = _context.VideosMatching(UserId, search).AsNoTracking();
         var total = await query.CountAsync();
-        var sorted = sort == "recent"
-            ? query.OrderByDescending(v => v.AddedAt).ThenByDescending(v => v.Id)
-            : query.OrderBy(v => v.Title).ThenBy(v => v.Id);
 
         ViewBag.Search = search;
         ViewBag.Sort = sort;
@@ -48,16 +45,39 @@ public class VideosController : Controller
             ? await query.Where(v => v.PositionSeconds > 0).OrderByDescending(v => v.LastWatchedAt).Take(12).ToListAsync()
             : new List<Video>();
 
-        return View(await sorted.Skip((page - 1) * PageSize).Take(PageSize).ToListAsync());
+        return View(await Sorted(query, sort).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync());
     }
 
+    /// <summary>The whole list behind the Videos page, so playing it is not limited to the loaded cards.</summary>
+    [HttpGet]
+    public async Task<IActionResult> QueueJson(string search = "", string sort = "title")
+    {
+        var videos = await Sorted(_context.VideosMatching(UserId, search), sort)
+            .Take(2000)
+            .Select(v => new { v.Id, Kind = "video", v.Title, Art = "/Videos/Poster/" + v.Id })
+            .ToListAsync();
+        return Json(videos);
+    }
+
+    private static IQueryable<Video> Sorted(IQueryable<Video> query, string sort) => sort == "recent"
+        ? query.OrderByDescending(v => v.AddedAt).ThenByDescending(v => v.Id)
+        : query.OrderBy(v => v.Title).ThenBy(v => v.Id);
+
     public async Task<IActionResult> Play(int id)
+    {
+        var video = await FindAsync(id);
+        return video == null ? NotFound() : View(video);
+    }
+
+    /// <summary>What the player needs before it can start a video.</summary>
+    [HttpGet]
+    public async Task<IActionResult> Info(int id)
     {
         var video = await FindAsync(id);
         if (video == null) return NotFound();
 
         var info = await _ffmpeg.ProbeAsync(video.FilePath);
-        var model = new VideoPageModel { Video = video, CanConvert = info != null };
+        var model = new VideoInfo { Position = video.PositionSeconds, CanConvert = info != null };
         model.Subtitles.AddRange(VideoFiles.Subtitles(video.FilePath).Select((s, i) => new VideoSubtitle($"f{i}", s.Label, s.Language)));
         if (info != null)
         {
@@ -68,10 +88,10 @@ public class VideosController : Controller
                 : firstAudio != null && !BrowserAudio.Contains(firstAudio) ? firstAudio.ToUpperInvariant() : null;
             // Browsers show H.264 only in 8 bits; HEVC depends on the device, so the page asks the browser.
             var tenBits = info.PixelFormat.Contains("10");
-            model.PictureSupport = info.VideoCodec == "hevc" ? $"video/mp4; codecs=\"hvc1.{(tenBits ? "2.4" : "1.6")}.L120.90\""
+            model.Picture = info.VideoCodec == "hevc" ? $"video/mp4; codecs=\"hvc1.{(tenBits ? "2.4" : "1.6")}.L120.90\""
                 : BrowserVideo.Contains(info.VideoCodec) && !(info.VideoCodec == "h264" && info.PixelFormat is not ("yuv420p" or "yuvj420p")) ? "yes" : "no";
         }
-        return View(model);
+        return Json(model);
     }
 
     [HttpPost]
