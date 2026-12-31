@@ -791,7 +791,7 @@
         if (type === 'time') drawTime();
         else if (type === 'change') { drawPlayer(); followVideo(); }
         else if (type === 'played') request('/Songs/TrackPlay', { method: 'POST', body: new URLSearchParams({ songId: Player.current.id }) }).catch(() => {});
-        else if (type === 'radio-error') toast("This station isn't responding. It may be offline.");
+        else if (type === 'radio-error') toast("This station isn't available right now. Try another one.");
         else if (type === 'song-error') toast(currentVideo() ? "This video can't be played. The file may have been moved, or your browser doesn't support its format."
             : "This song can't be played. The file may have been moved.");
     });

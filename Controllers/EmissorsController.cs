@@ -6,10 +6,15 @@ namespace SpotifyClone.Controllers;
 
 public class EmissorsController : Controller
 {
-    private readonly IHttpClientFactory _httpClientFactory;
+    // Types that are not sound: the station's web page, an error message, or a playlist (HLS, M3U, PLS).
+    private static readonly string[] NotAudio = ["text/", "html", "xml", "json", "mpegurl", "scpls"];
 
-    public EmissorsController(IHttpClientFactory httpClientFactory)
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<EmissorsController> _logger;
+
+    public EmissorsController(IHttpClientFactory httpClientFactory, ILogger<EmissorsController> logger)
     {
+        _logger = logger;
         _httpClientFactory = httpClientFactory;
     }
 
@@ -69,8 +74,13 @@ public class EmissorsController : Controller
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             response.EnsureSuccessStatusCode();
 
-            // A station must not be able to serve a web page from this site's address.
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+            if (NotAudio.Any(t => contentType.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                // Failing here tells the listener at once, instead of leaving the browser with something it can't play.
+                throw new InvalidDataException($"The address returned {contentType} instead of audio.");
+            }
+            // A station must not be able to serve a web page from this site's address.
             if (!contentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) &&
                 !contentType.Equals("application/ogg", StringComparison.OrdinalIgnoreCase))
             {
@@ -89,16 +99,18 @@ public class EmissorsController : Controller
         }
         catch (OperationCanceledException)
         {
-            if (!HttpContext.Response.HasStarted)
+            if (!HttpContext.Response.HasStarted && !HttpContext.RequestAborted.IsCancellationRequested)
             {
+                _logger.LogWarning("Station {Id} ({Name}) did not answer in time", emissor.Id, emissor.Name);
                 HttpContext.Response.StatusCode = 504;
                 await HttpContext.Response.WriteAsync("The radio station did not respond in time.");
             }
         }
-        catch (Exception)
+        catch (Exception e)
         {
             if (!HttpContext.Response.HasStarted)
             {
+                _logger.LogWarning("Station {Id} ({Name}) is not available: {Reason}", emissor.Id, emissor.Name, e.Message);
                 HttpContext.Response.StatusCode = 502;
                 await HttpContext.Response.WriteAsync("Unable to reach the radio station stream.");
             }

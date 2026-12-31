@@ -30,7 +30,7 @@
     "id": 4,
     "name": "Bachata Radio",
     "country": "Dominican Republic",
-    "streamUrl": "http://radio.domiplay.net:8002/",
+    "streamUrl": "http://radio.domiplay.net:8002/;",
     "logoUrl": "",
     "category": "Bachata",
     "description": "The best Dominican bachata live."
@@ -57,7 +57,7 @@
     "id": 7,
     "name": "Amor FM 91.9",
     "country": "Dominican Republic",
-    "streamUrl": "http://radio.domiplay.net:9190/",
+    "streamUrl": "http://radio.domiplay.net:9190/;",
     "logoUrl": "",
     "category": "Romantic",
     "description": "Romantic music and ballads."
@@ -84,7 +84,7 @@
     "id": 10,
     "name": "Dominicana FM",
     "country": "Dominican Republic",
-    "streamUrl": "https://protvradiostream.com:8610/",
+    "streamUrl": "https://protvradiostream.com:8610/;",
     "logoUrl": "",
     "category": "Variety",
     "description": "Tropical music, merengue, bachata, salsa and news."
@@ -129,7 +129,7 @@
     "id": 15,
     "name": "France Inter",
     "country": "France",
-    "streamUrl": "https://stream.radiofrance.fr/franceinter/franceinter_hifi.m3u8?id=radiofrance",
+    "streamUrl": "https://icecast.radiofrance.fr/franceinter-midfi.mp3",
     "logoUrl": "",
     "category": "General",
     "description": "French public general radio."
@@ -169,15 +169,6 @@
     "logoUrl": "",
     "category": "News / Culture",
     "description": "German public radio for information and culture."
-  },
-  {
-    "id": 20,
-    "name": "Radio Italia",
-    "country": "Italy",
-    "streamUrl": "https://radioitaliasmi.akamaized.net/hls/live/2093120/RISMI/stream01/streamPlaylist.m3u8",
-    "logoUrl": "",
-    "category": "Italian Music",
-    "description": "Only Italian music 24/7."
   },
   {
     "id": 21,
@@ -228,7 +219,7 @@
     "id": 26,
     "name": "KEXP 90.3 FM",
     "country": "United States",
-    "streamUrl": "https://kexp-mp3-128.streamguys1.com/kexp128.mp3",
+    "streamUrl": "https://kexp.streamguys1.com/kexp160.aac",
     "logoUrl": "",
     "category": "Rock / Indie",
     "description": "Seattle. Independent music, rock, alternative and world music."
@@ -237,7 +228,7 @@
     "id": 27,
     "name": "Absolute Radio",
     "country": "United Kingdom",
-    "streamUrl": "http://stream-mp3aac.live.absoluteradio.co.uk/absoluteradio/aac/high",
+    "streamUrl": "https://stream-ar.hellorayo.co.uk/absoluteradio.aac?aw_0_1st.skey=1602676850&direct=true",
     "logoUrl": "",
     "category": "Rock",
     "description": "UK rock and indie from London."
@@ -246,7 +237,7 @@
     "id": 28,
     "name": "Planet Rock",
     "country": "United Kingdom",
-    "streamUrl": "http://stream-mp3aac.live.absoluteradio.co.uk/planetrock/aac/high",
+    "streamUrl": "https://stream-mz.hellorayo.co.uk/planetrock.mp3?direct=true&aw_0_1st.skey=1602676850",
     "logoUrl": "",
     "category": "Rock",
     "description": "Classic rock, hard rock and metal from the UK."
@@ -264,7 +255,7 @@
     "id": 30,
     "name": "Rock FM",
     "country": "Spain",
-    "streamUrl": "http://rockfm-cope.flumotion.com/playlist.m3u8",
+    "streamUrl": "https://rockfm-cope-rrcast.flumotion.com/cope/rockfm.mp3",
     "logoUrl": "",
     "category": "Rock",
     "description": "Spanish rock station broadcasting rock classics and current hits."
@@ -273,18 +264,9 @@
     "id": 31,
     "name": "Triple M Rock",
     "country": "Australia",
-    "streamUrl": "https://ic1.sslstream.com/triplem_sydney",
+    "streamUrl": "https://legacy.scahw.com.au/2mmm_128",
     "logoUrl": "",
     "category": "Rock",
     "description": "Australian rock station from Sydney. Classic and modern rock."
-  },
-  {
-    "id": 32,
-    "name": "WSOU 89.5 FM",
-    "country": "United States",
-    "streamUrl": "http://stream.wsou.net:8000/wsou",
-    "logoUrl": "",
-    "category": "Hard Rock / Metal",
-    "description": "Seton Hall University. The best in hard rock and metal."
   }
 ]
